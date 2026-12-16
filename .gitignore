@@ -1,0 +1,25 @@
+# Binaries & build artifacts
+/clipper-server
+*.exe
+*.dll
+*.so
+*.dylib
+/bin/
+/dist/
+
+# Environment & secrets
+.env
+.env.local
+docker-compose.yml
+
+# Storage media
+/storage/raw/*
+/storage/subtitles/*
+/storage/clips/*
+!storage/**/.gitkeep
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

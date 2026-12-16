@@ -1,0 +1,8 @@
+.git
+.env
+docker-compose.yml
+storage/
+tmp/
+*.log
+*.exe
+clipper-server

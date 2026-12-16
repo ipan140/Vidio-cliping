@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.go text diff=golang
+*.sh text eol=lf
+*.bat text eol=crlf

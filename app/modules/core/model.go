@@ -1,0 +1,53 @@
+package core
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Workspace struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	OwnerID   uuid.UUID `gorm:"type:uuid;index;not null" json:"owner_id"`
+	Name      string    `gorm:"not null" json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (Workspace) TableName() string { return "core.workspaces" }
+
+type Preset struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID uuid.UUID `gorm:"type:uuid;index;not null" json:"workspace_id"`
+	Name        string    `gorm:"not null" json:"name"`
+	AspectRatio string    `gorm:"default:9:16" json:"aspect_ratio"`
+	BurnSub     bool      `gorm:"default:true" json:"burn_sub"`
+	MinSec      int       `gorm:"default:15" json:"min_sec"`
+	MaxSec      int       `gorm:"default:60" json:"max_sec"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (Preset) TableName() string { return "core.presets" }
+
+type StyleRule struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID uuid.UUID `gorm:"type:uuid;index;not null" json:"workspace_id"`
+	RuleName    string    `gorm:"not null" json:"rule_name"`
+	Prompt      string    `gorm:"type:text;not null" json:"prompt"`
+	IsActive    bool      `gorm:"default:true" json:"is_active"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (StyleRule) TableName() string { return "core.style_rules" }
+
+type AuditLog struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID uuid.UUID `gorm:"type:uuid;index" json:"workspace_id"`
+	UserID      uuid.UUID `gorm:"type:uuid;index" json:"user_id"`
+	Action      string    `gorm:"not null" json:"action"`
+	Resource    string    `gorm:"not null" json:"resource"`
+	Details     string    `gorm:"type:text" json:"details"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (AuditLog) TableName() string { return "core.audit_logs" }

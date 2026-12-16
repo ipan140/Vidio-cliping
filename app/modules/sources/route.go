@@ -1,0 +1,9 @@
+package sources
+
+import "github.com/labstack/echo/v4"
+
+func RegisterRoutes(g *echo.Group, h *Handler) {
+	sg := g.Group("/sources")
+	sg.POST("/ingest", h.Ingest)
+	sg.GET("/:id", h.GetByID)
+}
