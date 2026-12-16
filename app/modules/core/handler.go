@@ -162,3 +162,35 @@ func (h *Handler) DashboardSummary(c echo.Context) error {
 	}
 	return response.OK(c, summary, "dashboard summary fetched")
 }
+
+// ListNotifications godoc
+// @Summary      List user notifications
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Success      200  {object}  response.APIResponse
+// @Router       /notifications [get]
+func (h *Handler) ListNotifications(c echo.Context) error {
+	userID, _ := c.Get("user_id").(string)
+	list, err := h.svc.ListNotifications(userID)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, list, "notifications fetched")
+}
+
+// MarkNotificationRead godoc
+// @Summary      Mark notification as read
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Notification ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /notifications/{id}/read [patch]
+func (h *Handler) MarkNotificationRead(c echo.Context) error {
+	userID, _ := c.Get("user_id").(string)
+	if err := h.svc.MarkNotificationRead(c.Param("id"), userID); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "notification marked as read")
+}

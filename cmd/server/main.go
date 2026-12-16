@@ -44,7 +44,7 @@ func main() {
 
 	if err := db.AutoMigrate(
 		&auth.User{}, &auth.Session{}, &auth.APIKey{},
-		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{},
+		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{}, &core.Notification{},
 		&sources.VideoGroup{}, &sources.VideoSource{}, &sources.Transcript{}, &sources.TranscriptSegment{},
 		&tracks.ClipTrack{},
 		&clips.RenderedClip{},

@@ -51,3 +51,16 @@ type AuditLog struct {
 }
 
 func (AuditLog) TableName() string { return "core.audit_logs" }
+
+type Notification struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID uuid.UUID `gorm:"type:uuid;index" json:"workspace_id"`
+	UserID      uuid.UUID `gorm:"type:uuid;index;not null" json:"user_id"`
+	Title       string    `gorm:"not null" json:"title"`
+	Message     string    `gorm:"type:text;not null" json:"message"`
+	Type        string    `gorm:"default:info" json:"type"` // info | success | warning | error
+	IsRead      bool      `gorm:"default:false" json:"is_read"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (Notification) TableName() string { return "core.notifications" }

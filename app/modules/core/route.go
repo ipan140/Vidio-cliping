@@ -14,4 +14,7 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	g.GET("/presets/:workspaceId", h.ListPresets)
 
 	g.GET("/dashboard/summary/:workspaceId", h.DashboardSummary)
+
+	g.GET("/notifications", h.ListNotifications)
+	g.PATCH("/notifications/:id/read", h.MarkNotificationRead)
 }

@@ -57,3 +57,17 @@ func (r *Repository) GetDashboardSummary(workspaceID string) (map[string]int64, 
 		"rejected_reviews": rejectedReviews,
 	}, nil
 }
+
+func (r *Repository) CreateNotification(n *Notification) error {
+	return r.db.Create(n).Error
+}
+
+func (r *Repository) ListNotifications(userID string) ([]Notification, error) {
+	var list []Notification
+	err := r.db.Where("user_id = ?", userID).Order("created_at DESC").Limit(50).Find(&list).Error
+	return list, err
+}
+
+func (r *Repository) MarkNotificationRead(id, userID string) error {
+	return r.db.Model(&Notification{}).Where("id = ? AND user_id = ?", id, userID).Update("is_read", true).Error
+}

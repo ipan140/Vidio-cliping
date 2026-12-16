@@ -84,3 +84,11 @@ func (s *Service) ListPresets(workspaceID string) ([]Preset, error) {
 func (s *Service) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
 	return s.repo.GetDashboardSummary(workspaceID)
 }
+
+func (s *Service) ListNotifications(userID string) ([]Notification, error) {
+	return s.repo.ListNotifications(userID)
+}
+
+func (s *Service) MarkNotificationRead(id, userID string) error {
+	return s.repo.MarkNotificationRead(id, userID)
+}
