@@ -1,7 +1,10 @@
 package auth
 
 import (
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"clipper-backend/pkg/response"
 
@@ -86,4 +89,71 @@ func (h *Handler) Me(c echo.Context) error {
 		return response.Error(c, http.StatusNotFound, "user not found")
 	}
 	return response.OK(c, u, "profile fetched")
+}
+
+type updateProfileReq struct {
+	FullName    string `json:"full_name"`
+	NewPassword string `json:"new_password"`
+}
+
+// UpdateProfile godoc
+// @Summary      Update current user profile
+// @Tags         Auth
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      updateProfileReq  true  "Profile update payload"
+// @Success      200   {object}  response.APIResponse
+// @Router       /auth/me [patch]
+func (h *Handler) UpdateProfile(c echo.Context) error {
+	var req updateProfileReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	userID, _ := c.Get("user_id").(string)
+	u, err := h.svc.UpdateProfile(userID, req.FullName, req.NewPassword)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, u, "profile updated")
+}
+
+// UploadAvatar godoc
+// @Summary      Upload or change profile image
+// @Tags         Auth
+// @Security     BearerAuth
+// @Accept       mpfd
+// @Produce      json
+// @Param        file  formData  file  true  "Avatar image file"
+// @Success      200   {object}  response.APIResponse
+// @Router       /auth/me/avatar [post]
+func (h *Handler) UploadAvatar(c echo.Context) error {
+	file, err := c.FormFile("file")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "file is required")
+	}
+	src, err := file.Open()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer src.Close()
+
+	userID, _ := c.Get("user_id").(string)
+	_ = os.MkdirAll("./storage/avatars", 0o755)
+	filename := userID + filepath.Ext(file.Filename)
+	dstPath := filepath.Join("./storage/avatars", filename)
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer dst.Close()
+	if _, err := io.Copy(dst, src); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+
+	u, err := h.svc.UpdateAvatar(userID, "/avatars/"+filename)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, u, "avatar updated")
 }

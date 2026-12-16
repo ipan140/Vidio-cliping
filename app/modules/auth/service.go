@@ -62,3 +62,19 @@ func (s *Service) Login(email, password string) (string, *User, error) {
 func (s *Service) GetProfile(userID string) (*User, error) {
 	return s.repo.FindUserByID(userID)
 }
+
+func (s *Service) UpdateProfile(userID, fullName, newPassword string) (*User, error) {
+	var hash string
+	if newPassword != "" {
+		b, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+		if err != nil {
+			return nil, err
+		}
+		hash = string(b)
+	}
+	return s.repo.UpdateUser(userID, fullName, hash, "")
+}
+
+func (s *Service) UpdateAvatar(userID, avatarURL string) (*User, error) {
+	return s.repo.UpdateUser(userID, "", "", avatarURL)
+}

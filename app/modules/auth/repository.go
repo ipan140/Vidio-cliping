@@ -29,3 +29,22 @@ func (r *Repository) FindUserByID(id string) (*User, error) {
 	}
 	return &u, nil
 }
+
+func (r *Repository) UpdateUser(id, fullName, passwordHash, avatarURL string) (*User, error) {
+	updates := map[string]interface{}{}
+	if fullName != "" {
+		updates["full_name"] = fullName
+	}
+	if passwordHash != "" {
+		updates["password_hash"] = passwordHash
+	}
+	if avatarURL != "" {
+		updates["avatar_url"] = avatarURL
+	}
+	if len(updates) > 0 {
+		if err := r.db.Model(&User{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	return r.FindUserByID(id)
+}

@@ -16,6 +16,13 @@ definitions:
       password:
         type: string
     type: object
+  auth.updateProfileReq:
+    properties:
+      full_name:
+        type: string
+      new_password:
+        type: string
+    type: object
   clips.batchRenderReq:
     properties:
       aspect_ratio:
@@ -172,6 +179,50 @@ paths:
       security:
       - BearerAuth: []
       summary: Get current logged-in user
+      tags:
+      - Auth
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Profile update payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/auth.updateProfileReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update current user profile
+      tags:
+      - Auth
+  /auth/me/avatar:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: Avatar image file
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Upload or change profile image
       tags:
       - Auth
   /auth/register:

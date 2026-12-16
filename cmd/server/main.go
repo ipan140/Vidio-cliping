@@ -122,6 +122,7 @@ func main() {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok", "service": cfg.AppName})
 	})
 	e.GET("/swagger/*", echoSwagger.WrapHandler)
+	e.Static("/avatars", filepath.Join(cfg.StorageRoot, "avatars"))
 	e.GET("/ws", wsHub.HandleWS)
 
 	api := e.Group("/api/v1")
@@ -130,6 +131,8 @@ func main() {
 
 	protected := api.Group("", middleware.JWTAuth(cfg.JWTSecret))
 	protected.GET("/auth/me", authHandler.Me)
+	protected.PATCH("/auth/me", authHandler.UpdateProfile)
+	protected.POST("/auth/me/avatar", authHandler.UploadAvatar)
 	core.RegisterRoutes(protected, core.NewHandler(coreSvc))
 
 	wsScoped := protected.Group("", middleware.WorkspaceGuard())
