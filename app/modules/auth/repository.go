@@ -21,3 +21,11 @@ func (r *Repository) FindUserByEmail(email string) (*User, error) {
 	}
 	return &u, nil
 }
+
+func (r *Repository) FindUserByID(id string) (*User, error) {
+	var u User
+	if err := r.db.Where("id = ?", id).First(&u).Error; err != nil {
+		return nil, err
+	}
+	return &u, nil
+}

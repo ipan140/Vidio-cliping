@@ -22,6 +22,16 @@ type renderReq struct {
 	Hook     string `json:"hook"`
 }
 
+// QueueRender godoc
+// @Summary      Queue 9:16 clip render
+// @Tags         Clips
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        X-Workspace-ID  header    string     true  "Workspace ID"
+// @Param        body            body      renderReq  true  "Render payload"
+// @Success      202             {object}  response.APIResponse
+// @Router       /clips/render [post]
 func (h *Handler) QueueRender(c echo.Context) error {
 	var req renderReq
 	if err := c.Bind(&req); err != nil || req.SourceID == "" || req.TrackID == "" {
@@ -35,6 +45,15 @@ func (h *Handler) QueueRender(c echo.Context) error {
 	return response.Accepted(c, clip, "clip render queued")
 }
 
+// ListBySource godoc
+// @Summary      List rendered clips by source
+// @Tags         Clips
+// @Security     BearerAuth
+// @Produce      json
+// @Param        X-Workspace-ID  header    string  true  "Workspace ID"
+// @Param        sourceId        path      string  true  "Source ID"
+// @Success      200             {object}  response.APIResponse
+// @Router       /clips/source/{sourceId} [get]
 func (h *Handler) ListBySource(c echo.Context) error {
 	list, err := h.svc.ListBySource(c.Param("sourceId"))
 	if err != nil {
@@ -43,6 +62,15 @@ func (h *Handler) ListBySource(c echo.Context) error {
 	return response.OK(c, list, "clips fetched")
 }
 
+// DownloadVideo godoc
+// @Summary      Stream or download rendered 9:16 video
+// @Tags         Clips
+// @Security     BearerAuth
+// @Produce      octet-stream
+// @Param        X-Workspace-ID  header  string  true  "Workspace ID"
+// @Param        id              path    string  true  "Clip ID"
+// @Success      200             {file}  file
+// @Router       /clips/{id}/video [get]
 func (h *Handler) DownloadVideo(c echo.Context) error {
 	clip, err := h.svc.GetClip(c.Param("id"))
 	if err != nil || clip.VideoPath == "" {
@@ -51,6 +79,15 @@ func (h *Handler) DownloadVideo(c echo.Context) error {
 	return c.File(clip.VideoPath)
 }
 
+// DownloadSRT godoc
+// @Summary      Download clip .srt subtitle
+// @Tags         Clips
+// @Security     BearerAuth
+// @Produce      octet-stream
+// @Param        X-Workspace-ID  header  string  true  "Workspace ID"
+// @Param        id              path    string  true  "Clip ID"
+// @Success      200             {file}  file
+// @Router       /clips/{id}/srt [get]
 func (h *Handler) DownloadSRT(c echo.Context) error {
 	clip, err := h.svc.GetClip(c.Param("id"))
 	if err != nil || clip.SRTPath == "" {

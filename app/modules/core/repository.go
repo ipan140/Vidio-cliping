@@ -43,3 +43,17 @@ func (r *Repository) ListPresets(workspaceID string) ([]Preset, error) {
 	err := r.db.Where("workspace_id = ?", workspaceID).Find(&list).Error
 	return list, err
 }
+
+func (r *Repository) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
+	var totalSources, totalClips, approvedReviews, rejectedReviews int64
+	r.db.Table("sources.video_sources").Where("workspace_id = ?", workspaceID).Count(&totalSources)
+	r.db.Table("clips.rendered_clips").Where("workspace_id = ?", workspaceID).Count(&totalClips)
+	r.db.Table("reviews.clip_reviews").Where("workspace_id = ? AND decision = ?", workspaceID, "approve").Count(&approvedReviews)
+	r.db.Table("reviews.clip_reviews").Where("workspace_id = ? AND decision = ?", workspaceID, "reject").Count(&rejectedReviews)
+	return map[string]int64{
+		"total_sources":    totalSources,
+		"total_clips":      totalClips,
+		"approved_reviews": approvedReviews,
+		"rejected_reviews": rejectedReviews,
+	}, nil
+}

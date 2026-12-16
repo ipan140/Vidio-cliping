@@ -80,3 +80,7 @@ func (s *Service) CreatePreset(workspaceID, name, aspectRatio string, burnSub bo
 func (s *Service) ListPresets(workspaceID string) ([]Preset, error) {
 	return s.repo.ListPresets(workspaceID)
 }
+
+func (s *Service) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
+	return s.repo.GetDashboardSummary(workspaceID)
+}

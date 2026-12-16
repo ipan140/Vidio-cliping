@@ -24,6 +24,16 @@ type ingestReq struct {
 	URL string `json:"url"`
 }
 
+// Ingest godoc
+// @Summary      Ingest video from URL
+// @Tags         Sources
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        X-Workspace-ID  header    string     true  "Workspace ID"
+// @Param        body            body      ingestReq  true  "Source URL payload"
+// @Success      202             {object}  response.APIResponse
+// @Router       /sources/ingest [post]
 func (h *Handler) Ingest(c echo.Context) error {
 	var req ingestReq
 	if err := c.Bind(&req); err != nil || req.URL == "" {
@@ -37,6 +47,15 @@ func (h *Handler) Ingest(c echo.Context) error {
 	return response.Accepted(c, src, "video ingest queued")
 }
 
+// GetByID godoc
+// @Summary      Get video source by ID
+// @Tags         Sources
+// @Security     BearerAuth
+// @Produce      json
+// @Param        X-Workspace-ID  header    string  true  "Workspace ID"
+// @Param        id              path      string  true  "Source ID"
+// @Success      200             {object}  response.APIResponse
+// @Router       /sources/{id} [get]
 func (h *Handler) GetByID(c echo.Context) error {
 	src, err := h.svc.GetSource(c.Param("id"))
 	if err != nil {
@@ -45,6 +64,33 @@ func (h *Handler) GetByID(c echo.Context) error {
 	return response.OK(c, src, "source fetched")
 }
 
+// List godoc
+// @Summary      List video sources in workspace
+// @Tags         Sources
+// @Security     BearerAuth
+// @Produce      json
+// @Param        X-Workspace-ID  header    string  true  "Workspace ID"
+// @Success      200             {object}  response.APIResponse
+// @Router       /sources [get]
+func (h *Handler) List(c echo.Context) error {
+	wsID, _ := c.Get("workspace_id").(string)
+	list, err := h.svc.ListSources(wsID)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, list, "sources fetched")
+}
+
+// Upload godoc
+// @Summary      Upload local video file
+// @Tags         Sources
+// @Security     BearerAuth
+// @Accept       mpfd
+// @Produce      json
+// @Param        X-Workspace-ID  header    string  true  "Workspace ID"
+// @Param        file            formData  file    true  "Video file"
+// @Success      202             {object}  response.APIResponse
+// @Router       /sources/upload [post]
 func (h *Handler) Upload(c echo.Context) error {
 	file, err := c.FormFile("file")
 	if err != nil {

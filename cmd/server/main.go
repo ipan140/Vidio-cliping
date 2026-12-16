@@ -20,11 +20,13 @@ import (
 	"clipper-backend/app/modules/sources"
 	"clipper-backend/app/modules/tracks"
 	"clipper-backend/config"
+	_ "clipper-backend/docs"
 	"clipper-backend/pkg/media"
 	"clipper-backend/pkg/websocket"
 
 	"github.com/labstack/echo/v4"
 	amqp "github.com/rabbitmq/amqp091-go"
+	echoSwagger "github.com/swaggo/echo-swagger"
 )
 
 func main() {
@@ -119,12 +121,15 @@ func main() {
 	e.GET("/health", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok", "service": cfg.AppName})
 	})
+	e.GET("/swagger/*", echoSwagger.WrapHandler)
 	e.GET("/ws", wsHub.HandleWS)
 
 	api := e.Group("/api/v1")
-	auth.RegisterRoutes(api, auth.NewHandler(authSvc))
+	authHandler := auth.NewHandler(authSvc)
+	auth.RegisterRoutes(api, authHandler)
 
 	protected := api.Group("", middleware.JWTAuth(cfg.JWTSecret))
+	protected.GET("/auth/me", authHandler.Me)
 	core.RegisterRoutes(protected, core.NewHandler(coreSvc))
 
 	wsScoped := protected.Group("", middleware.WorkspaceGuard())

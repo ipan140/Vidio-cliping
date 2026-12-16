@@ -22,6 +22,16 @@ type submitReviewReq struct {
 	Feedback string `json:"feedback"`
 }
 
+// Submit godoc
+// @Summary      Submit clip review (approve/edit/reject)
+// @Tags         Reviews
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        X-Workspace-ID  header    string           true  "Workspace ID"
+// @Param        body            body      submitReviewReq  true  "Review payload"
+// @Success      201             {object}  response.APIResponse
+// @Router       /reviews [post]
 func (h *Handler) Submit(c echo.Context) error {
 	var req submitReviewReq
 	if err := c.Bind(&req); err != nil || req.ClipID == "" || req.Decision == "" {
@@ -37,6 +47,15 @@ func (h *Handler) Submit(c echo.Context) error {
 	return response.Created(c, rev, "review submitted")
 }
 
+// ListByClip godoc
+// @Summary      List reviews by clip
+// @Tags         Reviews
+// @Security     BearerAuth
+// @Produce      json
+// @Param        X-Workspace-ID  header    string  true  "Workspace ID"
+// @Param        clipId          path      string  true  "Clip ID"
+// @Success      200             {object}  response.APIResponse
+// @Router       /reviews/clip/{clipId} [get]
 func (h *Handler) ListByClip(c echo.Context) error {
 	list, err := h.svc.ListByClip(c.Param("clipId"))
 	if err != nil {

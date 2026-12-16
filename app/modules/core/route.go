@@ -12,4 +12,6 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 
 	g.POST("/presets", h.CreatePreset)
 	g.GET("/presets/:workspaceId", h.ListPresets)
+
+	g.GET("/dashboard/summary/:workspaceId", h.DashboardSummary)
 }

@@ -22,6 +22,12 @@ func (r *Repository) FindByID(id string) (*VideoSource, error) {
 	return &s, nil
 }
 
+func (r *Repository) ListByWorkspace(workspaceID string) ([]VideoSource, error) {
+	var list []VideoSource
+	err := r.db.Where("workspace_id = ?", workspaceID).Order("created_at DESC").Find(&list).Error
+	return list, err
+}
+
 func (r *Repository) UpdateStatus(id, status, rawPath string) error {
 	updates := map[string]interface{}{"status": status}
 	if rawPath != "" {

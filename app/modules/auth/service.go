@@ -58,3 +58,7 @@ func (s *Service) Login(email, password string) (string, *User, error) {
 	}
 	return signed, u, nil
 }
+
+func (s *Service) GetProfile(userID string) (*User, error) {
+	return s.repo.FindUserByID(userID)
+}

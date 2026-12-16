@@ -60,6 +60,10 @@ func (s *Service) GetSource(id string) (*VideoSource, error) {
 	return s.repo.FindByID(id)
 }
 
+func (s *Service) ListSources(workspaceID string) ([]VideoSource, error) {
+	return s.repo.ListByWorkspace(workspaceID)
+}
+
 func (s *Service) IngestLocalFile(ctx context.Context, workspaceID, filePath, title string) (*VideoSource, error) {
 	wsID, err := uuid.Parse(workspaceID)
 	if err != nil {
