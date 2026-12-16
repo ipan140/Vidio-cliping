@@ -6,11 +6,26 @@ import (
 	"github.com/google/uuid"
 )
 
-type VideoSource struct {
+type VideoGroup struct {
 	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
 	WorkspaceID uuid.UUID `gorm:"type:uuid;index;not null" json:"workspace_id"`
-	SourceURL   string    `gorm:"not null" json:"source_url"`
+	Name        string    `gorm:"not null" json:"name"`
+	TotalVideos int       `gorm:"default:0" json:"total_videos"`
+	Status      string    `gorm:"default:queued" json:"status"` // queued | processing | completed
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (VideoGroup) TableName() string { return "sources.video_groups" }
+
+type VideoSource struct {
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID uuid.UUID  `gorm:"type:uuid;index;not null" json:"workspace_id"`
+	GroupID     *uuid.UUID `gorm:"type:uuid;index" json:"group_id,omitempty"`
+	GroupName   string     `json:"group_name,omitempty"`
+	SourceURL   string     `gorm:"not null" json:"source_url"`
 	Title       string    `json:"title"`
+	SubLang     string    `gorm:"default:en,id" json:"sub_lang"`
 	DurationSec float64   `json:"duration_sec"`
 	RawFilePath string    `json:"raw_file_path"`
 	Status      string    `gorm:"default:queued" json:"status"` // queued | downloading | transcribed | failed

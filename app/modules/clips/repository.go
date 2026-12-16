@@ -41,3 +41,19 @@ func (r *Repository) UpdateRenderResult(id, status, videoPath, srtPath, draftCop
 	}
 	return r.db.Model(&RenderedClip{}).Where("id = ?", id).Updates(updates).Error
 }
+
+func (r *Repository) UpdateCopy(id, hook, draftCopyJSON string) (*RenderedClip, error) {
+	updates := map[string]interface{}{}
+	if hook != "" {
+		updates["hook"] = hook
+	}
+	if draftCopyJSON != "" {
+		updates["draft_copy_json"] = draftCopyJSON
+	}
+	if len(updates) > 0 {
+		if err := r.db.Model(&RenderedClip{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	return r.FindByID(id)
+}

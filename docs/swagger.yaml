@@ -16,13 +16,36 @@ definitions:
       password:
         type: string
     type: object
+  clips.batchRenderReq:
+    properties:
+      aspect_ratio:
+        type: string
+      hook:
+        type: string
+      source_id:
+        type: string
+      track_ids:
+        items:
+          type: string
+        type: array
+    type: object
   clips.renderReq:
     properties:
+      aspect_ratio:
+        description: 9:16, 16:9, 1:1, 4:5, 3:4, 4:3, 21:9
+        type: string
       hook:
         type: string
       source_id:
         type: string
       track_id:
+        type: string
+    type: object
+  clips.updateClipReq:
+    properties:
+      draft_copy_json:
+        type: string
+      hook:
         type: string
     type: object
   core.createPresetReq:
@@ -73,9 +96,36 @@ definitions:
       feedback:
         type: string
     type: object
+  sources.batchIngestReq:
+    properties:
+      group_name:
+        type: string
+      urls:
+        items:
+          type: string
+        type: array
+    type: object
   sources.ingestReq:
     properties:
+      sub_lang:
+        description: e.g. "en,id", "all", "ja"
+        type: string
       url:
+        type: string
+    type: object
+  sources.updateGroupReq:
+    properties:
+      name:
+        type: string
+      status:
+        type: string
+    type: object
+  sources.updateSourceReq:
+    properties:
+      sub_lang:
+        description: e.g. "en,id", "all", "ja"
+        type: string
+      title:
         type: string
     type: object
 info:
@@ -149,6 +199,39 @@ paths:
       summary: Register user
       tags:
       - Auth
+  /clips/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Clip ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update clip payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/clips.updateClipReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Edit clip hook and draft copy
+      tags:
+      - Clips
   /clips/{id}/srt:
     get:
       parameters:
@@ -197,6 +280,34 @@ paths:
       security:
       - BearerAuth: []
       summary: Stream or download rendered 9:16 video
+      tags:
+      - Clips
+  /clips/batch-render:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Batch render payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/clips.batchRenderReq'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch queue 9:16 clip renders
       tags:
       - Clips
   /clips/render:
@@ -389,6 +500,30 @@ paths:
       tags:
       - Sources
   /sources/{id}:
+    delete:
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Source ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a video source
+      tags:
+      - Sources
     get:
       parameters:
       - description: Workspace ID
@@ -411,6 +546,192 @@ paths:
       security:
       - BearerAuth: []
       summary: Get video source by ID
+      tags:
+      - Sources
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Source ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update source payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sources.updateSourceReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Edit video source (title / sub_lang)
+      tags:
+      - Sources
+  /sources/{id}/retry:
+    post:
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Source ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Retry failed video source ingest
+      tags:
+      - Sources
+  /sources/batch-ingest:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Batch ingest payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sources.batchIngestReq'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch ingest multiple video URLs as a group
+      tags:
+      - Sources
+  /sources/group/{groupId}:
+    delete:
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Group ID
+        in: path
+        name: groupId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a video group and its sources
+      tags:
+      - Sources
+    get:
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Group ID
+        in: path
+        name: groupId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List video sources by group ID
+      tags:
+      - Sources
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Group ID
+        in: path
+        name: groupId
+        required: true
+        type: string
+      - description: Update group payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sources.updateGroupReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Edit video group (name/status)
+      tags:
+      - Sources
+  /sources/groups:
+    get:
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List video groups in workspace
       tags:
       - Sources
   /sources/ingest:

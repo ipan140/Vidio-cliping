@@ -45,7 +45,7 @@ func main() {
 	if err := db.AutoMigrate(
 		&auth.User{}, &auth.Session{}, &auth.APIKey{},
 		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{},
-		&sources.VideoSource{}, &sources.Transcript{}, &sources.TranscriptSegment{},
+		&sources.VideoGroup{}, &sources.VideoSource{}, &sources.Transcript{}, &sources.TranscriptSegment{},
 		&tracks.ClipTrack{},
 		&clips.RenderedClip{},
 		&reviews.ClipReview{},
@@ -171,6 +171,7 @@ func startIngestWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *config.Co
 				SourceID    string `json:"source_id"`
 				WorkspaceID string `json:"workspace_id"`
 				SourceURL   string `json:"source_url"`
+				SubLang     string `json:"sub_lang"`
 			}
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				continue
@@ -178,7 +179,7 @@ func startIngestWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *config.Co
 			hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "ingesting", ResourceID: payload.SourceID, Progress: 10, Message: "Downloading source video"})
 			_ = repo.UpdateStatus(payload.SourceID, "downloading", "")
 
-			rawPath, err := runner.DownloadSource(ctx, payload.SourceURL, filepath.Join(cfg.StorageRoot, "raw"), payload.SourceID)
+			rawPath, err := runner.DownloadSource(ctx, payload.SourceURL, filepath.Join(cfg.StorageRoot, "raw"), payload.SourceID, payload.SubLang)
 			if err != nil {
 				_ = repo.UpdateStatus(payload.SourceID, "failed", "")
 				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.SourceID, Message: err.Error()})
@@ -258,6 +259,7 @@ func startClipRenderWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *confi
 				WorkspaceID string `json:"workspace_id"`
 				SourceID    string `json:"source_id"`
 				TrackID     string `json:"track_id"`
+				AspectRatio string `json:"aspect_ratio"`
 			}
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				continue
@@ -288,7 +290,7 @@ func startClipRenderWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *confi
 				}
 
 				outPath := filepath.Join(cfg.StorageRoot, "clips", payload.ClipID+".mp4")
-				if err := runner.CutVerticalClip(ctx, src.RawFilePath, outPath, clipSRTPath, trk.StartSec, trk.EndSec); err != nil {
+				if err := runner.CutClip(ctx, src.RawFilePath, outPath, clipSRTPath, payload.AspectRatio, trk.StartSec, trk.EndSec); err != nil {
 					_ = clipRepo.UpdateRenderResult(payload.ClipID, "failed", "", "", "")
 					hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.ClipID, Message: err.Error()})
 					return

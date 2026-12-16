@@ -28,6 +28,67 @@ func (r *Repository) ListByWorkspace(workspaceID string) ([]VideoSource, error) 
 	return list, err
 }
 
+func (r *Repository) ListByGroup(groupID string) ([]VideoSource, error) {
+	var list []VideoSource
+	err := r.db.Where("group_id = ?", groupID).Order("created_at DESC").Find(&list).Error
+	return list, err
+}
+
+func (r *Repository) CreateGroup(g *VideoGroup) error {
+	return r.db.Create(g).Error
+}
+
+func (r *Repository) ListGroupsByWorkspace(workspaceID string) ([]VideoGroup, error) {
+	var list []VideoGroup
+	err := r.db.Where("workspace_id = ?", workspaceID).Order("created_at DESC").Find(&list).Error
+	return list, err
+}
+
+func (r *Repository) UpdateGroup(groupID, name, status string) (*VideoGroup, error) {
+	updates := map[string]interface{}{}
+	if name != "" {
+		updates["name"] = name
+	}
+	if status != "" {
+		updates["status"] = status
+	}
+	if len(updates) > 0 {
+		if err := r.db.Model(&VideoGroup{}).Where("id = ?", groupID).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	var g VideoGroup
+	if err := r.db.Where("id = ?", groupID).First(&g).Error; err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+func (r *Repository) DeleteSource(id string) error {
+	return r.db.Where("id = ?", id).Delete(&VideoSource{}).Error
+}
+
+func (r *Repository) UpdateSource(id, title, subLang string) (*VideoSource, error) {
+	updates := map[string]interface{}{}
+	if title != "" {
+		updates["title"] = title
+	}
+	if subLang != "" {
+		updates["sub_lang"] = subLang
+	}
+	if len(updates) > 0 {
+		if err := r.db.Model(&VideoSource{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	return r.FindByID(id)
+}
+
+func (r *Repository) DeleteGroup(groupID string) error {
+	_ = r.db.Where("group_id = ?", groupID).Delete(&VideoSource{}).Error
+	return r.db.Where("id = ?", groupID).Delete(&VideoGroup{}).Error
+}
+
 func (r *Repository) UpdateStatus(id, status, rawPath string) error {
 	updates := map[string]interface{}{"status": status}
 	if rawPath != "" {

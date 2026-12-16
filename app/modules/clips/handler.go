@@ -17,9 +17,10 @@ func NewHandler(svc *Service) *Handler {
 }
 
 type renderReq struct {
-	SourceID string `json:"source_id"`
-	TrackID  string `json:"track_id"`
-	Hook     string `json:"hook"`
+	SourceID    string `json:"source_id"`
+	TrackID     string `json:"track_id"`
+	Hook        string `json:"hook"`
+	AspectRatio string `json:"aspect_ratio"` // 9:16, 16:9, 1:1, 4:5, 3:4, 4:3, 21:9
 }
 
 // QueueRender godoc
@@ -38,11 +39,44 @@ func (h *Handler) QueueRender(c echo.Context) error {
 		return response.Error(c, http.StatusBadRequest, "source_id and track_id are required")
 	}
 	wsID, _ := c.Get("workspace_id").(string)
-	clip, err := h.svc.QueueRender(c.Request().Context(), wsID, req.SourceID, req.TrackID, req.Hook)
+	clip, err := h.svc.QueueRender(c.Request().Context(), wsID, req.SourceID, req.TrackID, req.Hook, req.AspectRatio)
 	if err != nil {
 		return response.Error(c, http.StatusBadRequest, err.Error())
 	}
 	return response.Accepted(c, clip, "clip render queued")
+}
+
+type batchRenderReq struct {
+	SourceID    string   `json:"source_id"`
+	TrackIDs    []string `json:"track_ids"`
+	Hook        string   `json:"hook"`
+	AspectRatio string   `json:"aspect_ratio"`
+}
+
+// BatchRender godoc
+// @Summary      Batch queue 9:16 clip renders
+// @Tags         Clips
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        X-Workspace-ID  header    string          true  "Workspace ID"
+// @Param        body            body      batchRenderReq  true  "Batch render payload"
+// @Success      202             {object}  response.APIResponse
+// @Router       /clips/batch-render [post]
+func (h *Handler) BatchRender(c echo.Context) error {
+	var req batchRenderReq
+	if err := c.Bind(&req); err != nil || req.SourceID == "" || len(req.TrackIDs) == 0 {
+		return response.Error(c, http.StatusBadRequest, "source_id and track_ids are required")
+	}
+	wsID, _ := c.Get("workspace_id").(string)
+	var queued []RenderedClip
+	for _, tid := range req.TrackIDs {
+		clip, err := h.svc.QueueRender(c.Request().Context(), wsID, req.SourceID, tid, req.Hook, req.AspectRatio)
+		if err == nil && clip != nil {
+			queued = append(queued, *clip)
+		}
+	}
+	return response.Accepted(c, queued, "batch clip render queued")
 }
 
 // ListBySource godoc
@@ -94,4 +128,32 @@ func (h *Handler) DownloadSRT(c echo.Context) error {
 		return response.Error(c, http.StatusNotFound, "clip subtitle not found")
 	}
 	return c.Attachment(clip.SRTPath, clip.ID.String()+".srt")
+}
+
+type updateClipReq struct {
+	Hook          string `json:"hook"`
+	DraftCopyJSON string `json:"draft_copy_json"`
+}
+
+// UpdateClip godoc
+// @Summary      Edit clip hook and draft copy
+// @Tags         Clips
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        X-Workspace-ID  header    string         true  "Workspace ID"
+// @Param        id              path      string         true  "Clip ID"
+// @Param        body            body      updateClipReq  true  "Update clip payload"
+// @Success      200             {object}  response.APIResponse
+// @Router       /clips/{id} [patch]
+func (h *Handler) UpdateClip(c echo.Context) error {
+	var req updateClipReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	clip, err := h.svc.UpdateClipCopy(c.Param("id"), req.Hook, req.DraftCopyJSON)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, clip, "clip updated")
 }

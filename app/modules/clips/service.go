@@ -20,7 +20,10 @@ func NewService(repo *Repository, cache *Cache, rmq *config.RabbitMQ) *Service {
 	return &Service{repo: repo, cache: cache, rmq: rmq}
 }
 
-func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackID, hook string) (*RenderedClip, error) {
+func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackID, hook, aspectRatio string) (*RenderedClip, error) {
+	if aspectRatio == "" {
+		aspectRatio = "9:16"
+	}
 	wsID, err := uuid.Parse(workspaceID)
 	if err != nil {
 		return nil, err
@@ -39,7 +42,7 @@ func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackI
 		WorkspaceID: wsID,
 		SourceID:    srcID,
 		TrackID:     trkID,
-		AspectRatio: "9:16",
+		AspectRatio: aspectRatio,
 		Hook:        hook,
 		Status:      "queued",
 	}
@@ -54,6 +57,7 @@ func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackI
 			"workspace_id": workspaceID,
 			"source_id":    sourceID,
 			"track_id":     trackID,
+			"aspect_ratio": aspectRatio,
 		})
 		_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingClipRender, false, false, amqp.Publishing{
 			ContentType: "application/json",
@@ -69,4 +73,8 @@ func (s *Service) ListBySource(sourceID string) ([]RenderedClip, error) {
 
 func (s *Service) GetClip(id string) (*RenderedClip, error) {
 	return s.repo.FindByID(id)
+}
+
+func (s *Service) UpdateClipCopy(id, hook, draftCopyJSON string) (*RenderedClip, error) {
+	return s.repo.UpdateCopy(id, hook, draftCopyJSON)
 }
