@@ -31,3 +31,52 @@ func (s *Service) CreateWorkspace(ownerID, name string) (*Workspace, error) {
 func (s *Service) ListWorkspaces(ownerID string) ([]Workspace, error) {
 	return s.repo.ListWorkspacesByOwner(ownerID)
 }
+
+func (s *Service) CreateStyleRule(workspaceID, ruleName, prompt string) (*StyleRule, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rule := &StyleRule{
+		ID:          uuid.New(),
+		WorkspaceID: wsID,
+		RuleName:    ruleName,
+		Prompt:      prompt,
+		IsActive:    true,
+	}
+	if err := s.repo.CreateStyleRule(rule); err != nil {
+		return nil, err
+	}
+	return rule, nil
+}
+
+func (s *Service) ListStyleRules(workspaceID string) ([]StyleRule, error) {
+	return s.repo.ListActiveStyleRules(workspaceID)
+}
+
+func (s *Service) CreatePreset(workspaceID, name, aspectRatio string, burnSub bool, minSec, maxSec int) (*Preset, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if aspectRatio == "" {
+		aspectRatio = "9:16"
+	}
+	p := &Preset{
+		ID:          uuid.New(),
+		WorkspaceID: wsID,
+		Name:        name,
+		AspectRatio: aspectRatio,
+		BurnSub:     burnSub,
+		MinSec:      minSec,
+		MaxSec:      maxSec,
+	}
+	if err := s.repo.CreatePreset(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *Service) ListPresets(workspaceID string) ([]Preset, error) {
+	return s.repo.ListPresets(workspaceID)
+}

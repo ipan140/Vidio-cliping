@@ -66,3 +66,7 @@ func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackI
 func (s *Service) ListBySource(sourceID string) ([]RenderedClip, error) {
 	return s.repo.ListBySource(sourceID)
 }
+
+func (s *Service) GetClip(id string) (*RenderedClip, error) {
+	return s.repo.FindByID(id)
+}

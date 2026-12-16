@@ -19,3 +19,9 @@ func (r *Repository) ListByClip(clipID string) ([]ClipReview, error) {
 	err := r.db.Where("clip_id = ?", clipID).Order("created_at DESC").Find(&list).Error
 	return list, err
 }
+
+func (r *Repository) ListRecentByWorkspace(workspaceID string, limit int) ([]ClipReview, error) {
+	var list []ClipReview
+	err := r.db.Where("workspace_id = ?", workspaceID).Order("created_at DESC").Limit(limit).Find(&list).Error
+	return list, err
+}

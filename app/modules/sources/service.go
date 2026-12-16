@@ -59,3 +59,34 @@ func (s *Service) IngestURL(ctx context.Context, workspaceID, rawURL string) (*V
 func (s *Service) GetSource(id string) (*VideoSource, error) {
 	return s.repo.FindByID(id)
 }
+
+func (s *Service) IngestLocalFile(ctx context.Context, workspaceID, filePath, title string) (*VideoSource, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	src := &VideoSource{
+		ID:          uuid.New(),
+		WorkspaceID: wsID,
+		SourceURL:   "local://" + title,
+		Title:       title,
+		RawFilePath: filePath,
+		Status:      "transcribed",
+	}
+	if err := s.repo.Create(src); err != nil {
+		return nil, err
+	}
+	_ = s.cache.SetStatus(ctx, src.ID.String(), "transcribed")
+
+	if s.rmq != nil && s.rmq.Channel != nil {
+		body, _ := json.Marshal(map[string]string{
+			"source_id":    src.ID.String(),
+			"workspace_id": workspaceID,
+		})
+		_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingTrackFinder, false, false, amqp.Publishing{
+			ContentType: "application/json",
+			Body:        body,
+		})
+	}
+	return src, nil
+}

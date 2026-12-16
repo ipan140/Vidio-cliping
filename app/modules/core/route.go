@@ -6,4 +6,10 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	wsGroup := g.Group("/workspaces")
 	wsGroup.POST("", h.CreateWorkspace)
 	wsGroup.GET("", h.ListWorkspaces)
+
+	g.POST("/style-rules", h.CreateStyleRule)
+	g.GET("/style-rules/:workspaceId", h.ListStyleRules)
+
+	g.POST("/presets", h.CreatePreset)
+	g.GET("/presets/:workspaceId", h.ListPresets)
 }

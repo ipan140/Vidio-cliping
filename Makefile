@@ -22,3 +22,6 @@ tidy:
 
 docker-build:
 	docker build -t clipper-backend:latest .
+
+swagger:
+	swag init -g doc.go

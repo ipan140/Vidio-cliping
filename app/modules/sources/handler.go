@@ -1,10 +1,14 @@
 package sources
 
 import (
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"clipper-backend/pkg/response"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 )
 
@@ -39,4 +43,34 @@ func (h *Handler) GetByID(c echo.Context) error {
 		return response.Error(c, http.StatusNotFound, "source not found")
 	}
 	return response.OK(c, src, "source fetched")
+}
+
+func (h *Handler) Upload(c echo.Context) error {
+	file, err := c.FormFile("file")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "file is required")
+	}
+	srcFile, err := file.Open()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer srcFile.Close()
+
+	_ = os.MkdirAll("./storage/raw", 0o755)
+	dstPath := filepath.Join("./storage/raw", uuid.New().String()+filepath.Ext(file.Filename))
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer dst.Close()
+	if _, err := io.Copy(dst, srcFile); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+
+	wsID, _ := c.Get("workspace_id").(string)
+	src, err := h.svc.IngestLocalFile(c.Request().Context(), wsID, dstPath, file.Filename)
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, err.Error())
+	}
+	return response.Accepted(c, src, "local video uploaded and queued for track finding")
 }

@@ -63,7 +63,13 @@ func main() {
 	defer rmq.Close()
 
 	wsHub := websocket.NewHub()
-	aiGW := ai.NewGateway(cfg.AIProvider)
+	aiGW := ai.NewGatewayWithConfig(ai.ProviderConfig{
+		Provider:      cfg.AIProvider,
+		Model:         cfg.AIModel,
+		GeminiAPIKey:  cfg.GeminiAPIKey,
+		OpenAIAPIKey:  cfg.OpenAIAPIKey,
+		OllamaBaseURL: cfg.OllamaBaseURL,
+	})
 	mediaRunner := media.NewRunner(cfg.YTDLPBin, cfg.FFMPEGBin)
 
 	// Repositories & Services
@@ -93,7 +99,7 @@ func main() {
 	// Start Workers if mode is "all" or "worker"
 	if (cfg.AppMode == "all" || cfg.AppMode == "worker") && rmq != nil {
 		go startIngestWorker(ctx, rmq, cfg, mediaRunner, sourceRepo, wsHub)
-		go startTrackFinderWorker(ctx, rmq, trackSvc, wsHub)
+		go startTrackFinderWorker(ctx, rmq, trackSvc, coreRepo, reviewRepo, wsHub)
 		go startClipRenderWorker(ctx, rmq, cfg, mediaRunner, sourceRepo, trackRepo, clipRepo, aiGW, wsHub)
 		go startAuditWorker(ctx, rmq, coreRepo)
 	}
@@ -182,7 +188,7 @@ func startIngestWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *config.Co
 	}
 }
 
-func startTrackFinderWorker(ctx context.Context, rmq *config.RabbitMQ, trackSvc *tracks.Service, hub *websocket.Hub) {
+func startTrackFinderWorker(ctx context.Context, rmq *config.RabbitMQ, trackSvc *tracks.Service, coreRepo *core.Repository, reviewRepo *reviews.Repository, hub *websocket.Hub) {
 	msgs, err := rmq.Channel.Consume(config.QueueTrackFinder, "", true, false, false, false, nil)
 	if err != nil {
 		log.Printf("track finder worker consume error: %v", err)
@@ -203,7 +209,20 @@ func startTrackFinderWorker(ctx context.Context, rmq *config.RabbitMQ, trackSvc 
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				continue
 			}
-			found, err := trackSvc.FindAndSaveTracks(ctx, payload.WorkspaceID, payload.SourceID, "", "")
+
+			var stylePrompt string
+			if rules, err := coreRepo.ListActiveStyleRules(payload.WorkspaceID); err == nil {
+				for _, r := range rules {
+					stylePrompt += r.RuleName + ": " + r.Prompt + "; "
+				}
+			}
+			if revs, err := reviewRepo.ListRecentByWorkspace(payload.WorkspaceID, 5); err == nil {
+				for _, rv := range revs {
+					stylePrompt += "past_review(" + rv.Decision + "): " + rv.Feedback + "; "
+				}
+			}
+
+			found, err := trackSvc.FindAndSaveTracks(ctx, payload.WorkspaceID, payload.SourceID, "", stylePrompt)
 			if err != nil {
 				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.SourceID, Message: err.Error()})
 				continue
@@ -255,8 +274,16 @@ func startClipRenderWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *confi
 					return
 				}
 
+				var clipSRTPath string
+				if srcSRT := media.FindSourceSRT(filepath.Join(cfg.StorageRoot, "raw"), payload.SourceID); srcSRT != "" {
+					targetSRT := filepath.Join(cfg.StorageRoot, "subtitles", payload.ClipID+".srt")
+					if err := media.SliceSRT(srcSRT, targetSRT, trk.StartSec, trk.EndSec); err == nil {
+						clipSRTPath = targetSRT
+					}
+				}
+
 				outPath := filepath.Join(cfg.StorageRoot, "clips", payload.ClipID+".mp4")
-				if err := runner.CutVerticalClip(ctx, src.RawFilePath, outPath, "", trk.StartSec, trk.EndSec); err != nil {
+				if err := runner.CutVerticalClip(ctx, src.RawFilePath, outPath, clipSRTPath, trk.StartSec, trk.EndSec); err != nil {
 					_ = clipRepo.UpdateRenderResult(payload.ClipID, "failed", "", "", "")
 					hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.ClipID, Message: err.Error()})
 					return
@@ -264,7 +291,7 @@ func startClipRenderWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *confi
 
 				drafts, _ := aiGW.DraftCopy(ctx, "Clip highlight", trk.Reason)
 				draftBytes, _ := json.Marshal(drafts)
-				_ = clipRepo.UpdateRenderResult(payload.ClipID, "ready", outPath, "", string(draftBytes))
+				_ = clipRepo.UpdateRenderResult(payload.ClipID, "ready", outPath, clipSRTPath, string(draftBytes))
 				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "ready_for_review", ResourceID: payload.ClipID, Progress: 100, Message: "Clip ready for review"})
 			}()
 		}

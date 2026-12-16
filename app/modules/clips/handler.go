@@ -42,3 +42,19 @@ func (h *Handler) ListBySource(c echo.Context) error {
 	}
 	return response.OK(c, list, "clips fetched")
 }
+
+func (h *Handler) DownloadVideo(c echo.Context) error {
+	clip, err := h.svc.GetClip(c.Param("id"))
+	if err != nil || clip.VideoPath == "" {
+		return response.Error(c, http.StatusNotFound, "clip video not found")
+	}
+	return c.File(clip.VideoPath)
+}
+
+func (h *Handler) DownloadSRT(c echo.Context) error {
+	clip, err := h.svc.GetClip(c.Param("id"))
+	if err != nil || clip.SRTPath == "" {
+		return response.Error(c, http.StatusNotFound, "clip subtitle not found")
+	}
+	return c.Attachment(clip.SRTPath, clip.ID.String()+".srt")
+}

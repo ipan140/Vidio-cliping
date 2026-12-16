@@ -23,3 +23,23 @@ func (r *Repository) ListWorkspacesByOwner(ownerID string) ([]Workspace, error) 
 func (r *Repository) CreateAuditLog(log *AuditLog) error {
 	return r.db.Create(log).Error
 }
+
+func (r *Repository) ListActiveStyleRules(workspaceID string) ([]StyleRule, error) {
+	var rules []StyleRule
+	err := r.db.Where("workspace_id = ? AND is_active = ?", workspaceID, true).Find(&rules).Error
+	return rules, err
+}
+
+func (r *Repository) CreateStyleRule(rule *StyleRule) error {
+	return r.db.Create(rule).Error
+}
+
+func (r *Repository) CreatePreset(p *Preset) error {
+	return r.db.Create(p).Error
+}
+
+func (r *Repository) ListPresets(workspaceID string) ([]Preset, error) {
+	var list []Preset
+	err := r.db.Where("workspace_id = ?", workspaceID).Find(&list).Error
+	return list, err
+}
