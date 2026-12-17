@@ -2,23 +2,21 @@ package sources
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
-	"clipper-backend/config"
+	"clipper-backend/app/modules/jobs"
 
 	"github.com/google/uuid"
-	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 type Service struct {
 	repo  *Repository
 	cache *Cache
-	rmq   *config.RabbitMQ
+	queue jobs.Dispatcher
 }
 
-func NewService(repo *Repository, cache *Cache, rmq *config.RabbitMQ) *Service {
-	return &Service{repo: repo, cache: cache, rmq: rmq}
+func NewService(repo *Repository, cache *Cache, queue jobs.Dispatcher) *Service {
+	return &Service{repo: repo, cache: cache, queue: queue}
 }
 
 func (s *Service) IngestURL(ctx context.Context, workspaceID, rawURL, subLang string) (*VideoSource, error) {
@@ -46,16 +44,12 @@ func (s *Service) IngestURL(ctx context.Context, workspaceID, rawURL, subLang st
 	}
 	_ = s.cache.SetStatus(ctx, src.ID.String(), "queued")
 
-	if s.rmq != nil && s.rmq.Channel != nil {
-		body, _ := json.Marshal(map[string]string{
-			"source_id":    src.ID.String(),
-			"workspace_id": workspaceID,
-			"source_url":   rawURL,
-			"sub_lang":     subLang,
-		})
-		_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingIngest, false, false, amqp.Publishing{
-			ContentType: "application/json",
-			Body:        body,
+	if s.queue != nil {
+		_ = s.queue.Ingest(ctx, jobs.IngestPayload{
+			SourceID:    src.ID.String(),
+			WorkspaceID: workspaceID,
+			SourceURL:   rawURL,
+			SubLang:     subLang,
 		})
 	}
 	return src, nil
@@ -104,15 +98,11 @@ func (s *Service) BatchIngestURLs(ctx context.Context, workspaceID, groupName st
 			return groupID, created, err
 		}
 		_ = s.cache.SetStatus(ctx, src.ID.String(), "queued")
-		if s.rmq != nil && s.rmq.Channel != nil {
-			body, _ := json.Marshal(map[string]string{
-				"source_id":    src.ID.String(),
-				"workspace_id": workspaceID,
-				"source_url":   rawURL,
-			})
-			_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingIngest, false, false, amqp.Publishing{
-				ContentType: "application/json",
-				Body:        body,
+		if s.queue != nil {
+			_ = s.queue.Ingest(ctx, jobs.IngestPayload{
+				SourceID:    src.ID.String(),
+				WorkspaceID: workspaceID,
+				SourceURL:   rawURL,
 			})
 		}
 		created = append(created, *src)
@@ -151,15 +141,12 @@ func (s *Service) RetrySource(ctx context.Context, workspaceID, id string) (*Vid
 	}
 	_ = s.repo.UpdateStatus(id, "queued", "")
 	_ = s.cache.SetStatus(ctx, id, "queued")
-	if s.rmq != nil && s.rmq.Channel != nil {
-		body, _ := json.Marshal(map[string]string{
-			"source_id":    src.ID.String(),
-			"workspace_id": workspaceID,
-			"source_url":   src.SourceURL,
-		})
-		_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingIngest, false, false, amqp.Publishing{
-			ContentType: "application/json",
-			Body:        body,
+	if s.queue != nil {
+		_ = s.queue.Ingest(ctx, jobs.IngestPayload{
+			SourceID:    src.ID.String(),
+			WorkspaceID: workspaceID,
+			SourceURL:   src.SourceURL,
+			SubLang:     src.SubLang,
 		})
 	}
 	src.Status = "queued"
@@ -184,14 +171,10 @@ func (s *Service) IngestLocalFile(ctx context.Context, workspaceID, filePath, ti
 	}
 	_ = s.cache.SetStatus(ctx, src.ID.String(), "transcribed")
 
-	if s.rmq != nil && s.rmq.Channel != nil {
-		body, _ := json.Marshal(map[string]string{
-			"source_id":    src.ID.String(),
-			"workspace_id": workspaceID,
-		})
-		_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingTrackFinder, false, false, amqp.Publishing{
-			ContentType: "application/json",
-			Body:        body,
+	if s.queue != nil {
+		_ = s.queue.TrackFinder(ctx, jobs.TrackFinderPayload{
+			SourceID:    src.ID.String(),
+			WorkspaceID: workspaceID,
 		})
 	}
 	return src, nil

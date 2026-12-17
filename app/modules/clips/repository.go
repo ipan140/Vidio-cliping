@@ -57,3 +57,10 @@ func (r *Repository) UpdateCopy(id, hook, draftCopyJSON string) (*RenderedClip, 
 	}
 	return r.FindByID(id)
 }
+
+func (r *Repository) UpdateThumbnail(id, thumbnailURL string) (*RenderedClip, error) {
+	if err := r.db.Model(&RenderedClip{}).Where("id = ?", id).Update("thumbnail_url", thumbnailURL).Error; err != nil {
+		return nil, err
+	}
+	return r.FindByID(id)
+}

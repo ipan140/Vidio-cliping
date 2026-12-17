@@ -58,6 +58,45 @@ func (h *Handler) ListWorkspaces(c echo.Context) error {
 	return response.OK(c, list, "workspaces fetched")
 }
 
+// UpdateWorkspace godoc
+// @Summary      Edit workspace name
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string              true  "Workspace ID"
+// @Param        body  body      createWorkspaceReq  true  "Workspace payload"
+// @Success      200   {object}  response.APIResponse
+// @Router       /workspaces/{id} [patch]
+func (h *Handler) UpdateWorkspace(c echo.Context) error {
+	var req createWorkspaceReq
+	if err := c.Bind(&req); err != nil || req.Name == "" {
+		return response.Error(c, http.StatusBadRequest, "workspace name is required")
+	}
+	userID, _ := c.Get("user_id").(string)
+	w, err := h.svc.UpdateWorkspace(c.Param("id"), userID, req.Name)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, w, "workspace updated")
+}
+
+// DeleteWorkspace godoc
+// @Summary      Delete workspace
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Workspace ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /workspaces/{id} [delete]
+func (h *Handler) DeleteWorkspace(c echo.Context) error {
+	userID, _ := c.Get("user_id").(string)
+	if err := h.svc.DeleteWorkspace(c.Param("id"), userID); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "workspace deleted")
+}
+
 type createStyleRuleReq struct {
 	WorkspaceID string `json:"workspace_id"`
 	RuleName    string `json:"rule_name"`

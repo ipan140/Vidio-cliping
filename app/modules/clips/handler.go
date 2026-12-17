@@ -1,7 +1,10 @@
 package clips
 
 import (
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"clipper-backend/pkg/response"
 
@@ -156,4 +159,46 @@ func (h *Handler) UpdateClip(c echo.Context) error {
 		return response.Error(c, http.StatusNotFound, err.Error())
 	}
 	return response.OK(c, clip, "clip updated")
+}
+
+// UploadThumbnail godoc
+// @Summary      Upload custom thumbnail for clip
+// @Tags         Clips
+// @Security     BearerAuth
+// @Accept       mpfd
+// @Produce      json
+// @Param        X-Workspace-ID  header    string  true  "Workspace ID"
+// @Param        id              path      string  true  "Clip ID"
+// @Param        file            formData  file    true  "Thumbnail image"
+// @Success      200             {object}  response.APIResponse
+// @Router       /clips/{id}/thumbnail [post]
+func (h *Handler) UploadThumbnail(c echo.Context) error {
+	file, err := c.FormFile("file")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "file is required")
+	}
+	src, err := file.Open()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer src.Close()
+
+	clipID := c.Param("id")
+	_ = os.MkdirAll("./storage/thumbnails", 0o755)
+	filename := clipID + filepath.Ext(file.Filename)
+	dstPath := filepath.Join("./storage/thumbnails", filename)
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer dst.Close()
+	if _, err := io.Copy(dst, src); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+
+	clip, err := h.svc.UpdateThumbnail(clipID, "/thumbnails/"+filename)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, clip, "thumbnail updated")
 }

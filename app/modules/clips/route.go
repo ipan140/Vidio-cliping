@@ -10,4 +10,5 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	cg.GET("/:id/video", h.DownloadVideo)
 	cg.GET("/:id/srt", h.DownloadSRT)
 	cg.PATCH("/:id", h.UpdateClip)
+	cg.POST("/:id/thumbnail", h.UploadThumbnail)
 }

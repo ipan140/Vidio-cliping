@@ -2,22 +2,20 @@ package clips
 
 import (
 	"context"
-	"encoding/json"
 
-	"clipper-backend/config"
+	"clipper-backend/app/modules/jobs"
 
 	"github.com/google/uuid"
-	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 type Service struct {
 	repo  *Repository
 	cache *Cache
-	rmq   *config.RabbitMQ
+	queue jobs.Dispatcher
 }
 
-func NewService(repo *Repository, cache *Cache, rmq *config.RabbitMQ) *Service {
-	return &Service{repo: repo, cache: cache, rmq: rmq}
+func NewService(repo *Repository, cache *Cache, queue jobs.Dispatcher) *Service {
+	return &Service{repo: repo, cache: cache, queue: queue}
 }
 
 func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackID, hook, aspectRatio string) (*RenderedClip, error) {
@@ -51,17 +49,13 @@ func (s *Service) QueueRender(ctx context.Context, workspaceID, sourceID, trackI
 	}
 	_ = s.cache.SetRenderStatus(ctx, clip.ID.String(), "queued")
 
-	if s.rmq != nil && s.rmq.Channel != nil {
-		body, _ := json.Marshal(map[string]string{
-			"clip_id":      clip.ID.String(),
-			"workspace_id": workspaceID,
-			"source_id":    sourceID,
-			"track_id":     trackID,
-			"aspect_ratio": aspectRatio,
-		})
-		_ = s.rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingClipRender, false, false, amqp.Publishing{
-			ContentType: "application/json",
-			Body:        body,
+	if s.queue != nil {
+		_ = s.queue.ClipRender(ctx, jobs.ClipRenderPayload{
+			ClipID:      clip.ID.String(),
+			WorkspaceID: workspaceID,
+			SourceID:    sourceID,
+			TrackID:     trackID,
+			AspectRatio: aspectRatio,
 		})
 	}
 	return clip, nil
@@ -77,4 +71,8 @@ func (s *Service) GetClip(id string) (*RenderedClip, error) {
 
 func (s *Service) UpdateClipCopy(id, hook, draftCopyJSON string) (*RenderedClip, error) {
 	return s.repo.UpdateCopy(id, hook, draftCopyJSON)
+}
+
+func (s *Service) UpdateThumbnail(id, thumbnailURL string) (*RenderedClip, error) {
+	return s.repo.UpdateThumbnail(id, thumbnailURL)
 }

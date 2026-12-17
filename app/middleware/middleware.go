@@ -18,6 +18,14 @@ func RegisterGlobal(e *echo.Echo) {
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
 		AllowOrigins: []string{"*"},
 		AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
+		// X-Workspace-ID is required by WorkspaceGuard; without it the browser
+		// preflight fails and the dashboard can't reach the API cross-origin.
+		AllowHeaders: []string{
+			echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept,
+			echo.HeaderAuthorization, "X-Workspace-ID", "X-Requested-With",
+			echo.HeaderXCSRFToken,
+		},
+		ExposeHeaders: []string{"Content-Disposition", "Content-Length"},
 	}))
 	e.Use(echomw.RateLimiter(echomw.NewRateLimiterMemoryStore(rate.Limit(20))))
 }
@@ -26,11 +34,12 @@ func JWTAuth(secret string) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			authHeader := c.Request().Header.Get("Authorization")
-			if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+			if authHeader == "" {
 				return response.Error(c, http.StatusUnauthorized, "missing or invalid authorization header")
 			}
 
 			tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
+			tokenStr = strings.TrimSpace(tokenStr)
 			token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
 				if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 					return nil, echo.NewHTTPError(http.StatusUnauthorized, "unexpected signing method")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -28,19 +29,58 @@ func (r *Runner) DownloadSource(ctx context.Context, url, outDir, sourceID, subL
 	}
 	outputTpl := filepath.Join(outDir, fmt.Sprintf("%s.%%(ext)s", sourceID))
 	args := []string{
-		"-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+		"-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
 		"--write-auto-sub",
 		"--sub-lang", subLang,
 		"--convert-subs", "srt",
 		"-o", outputTpl,
-		url,
 	}
+	if dir := filepath.Dir(r.FFMPEGBin); dir != "." && dir != "" {
+		args = append(args, "--ffmpeg-location", dir)
+	}
+	args = append(args, url)
 	cmd := exec.CommandContext(ctx, r.YTDLPBin, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("yt-dlp failed: %w (%s)", err, strings.TrimSpace(string(out)))
+		// Fallback without subtitles if YouTube rate-limits subtitle download (e.g. HTTP 429)
+		fallbackArgs := []string{
+			"-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
+			"-o", outputTpl,
+		}
+		if dir := filepath.Dir(r.FFMPEGBin); dir != "." && dir != "" {
+			fallbackArgs = append(fallbackArgs, "--ffmpeg-location", dir)
+		}
+		fallbackArgs = append(fallbackArgs, url)
+		fbCmd := exec.CommandContext(ctx, r.YTDLPBin, fallbackArgs...)
+		if fbOut, fbErr := fbCmd.CombinedOutput(); fbErr != nil {
+			return "", fmt.Errorf("yt-dlp failed: %w (%s)", fbErr, strings.TrimSpace(string(fbOut)))
+		}
+		_ = out
 	}
 	return filepath.Join(outDir, sourceID+".mp4"), nil
+}
+
+// ProbeDuration returns the video duration in seconds using ffprobe.
+func (r *Runner) ProbeDuration(ctx context.Context, filePath string) float64 {
+	ffprobeBin := "ffprobe"
+	if dir := filepath.Dir(r.FFMPEGBin); dir != "." && dir != "" {
+		ffprobeBin = filepath.Join(dir, "ffprobe.exe")
+	}
+	cmd := exec.CommandContext(ctx, ffprobeBin,
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		filePath,
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		return 0
+	}
+	dur, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil {
+		return 0
+	}
+	return dur
 }
 
 // ResolveDimensions returns width and height for common CapCut / social aspect ratios.

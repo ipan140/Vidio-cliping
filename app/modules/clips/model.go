@@ -14,6 +14,7 @@ type RenderedClip struct {
 	AspectRatio   string    `gorm:"default:9:16" json:"aspect_ratio"`
 	VideoPath     string    `json:"video_path"`
 	SRTPath       string    `json:"srt_path"`
+	ThumbnailURL  string    `json:"thumbnail_url"`
 	Hook          string    `json:"hook"`
 	DraftCopyJSON string    `gorm:"type:text" json:"draft_copy_json"`
 	Status        string    `gorm:"default:queued" json:"status"` // queued | rendering | ready | failed

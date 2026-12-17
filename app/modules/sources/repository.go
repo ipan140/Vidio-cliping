@@ -96,3 +96,10 @@ func (r *Repository) UpdateStatus(id, status, rawPath string) error {
 	}
 	return r.db.Model(&VideoSource{}).Where("id = ?", id).Updates(updates).Error
 }
+
+func (r *Repository) UpdateDuration(id string, durationSec float64) error {
+	if durationSec <= 0 {
+		return nil
+	}
+	return r.db.Model(&VideoSource{}).Where("id = ?", id).Update("duration_sec", durationSec).Error
+}

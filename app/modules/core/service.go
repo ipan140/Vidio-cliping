@@ -32,6 +32,14 @@ func (s *Service) ListWorkspaces(ownerID string) ([]Workspace, error) {
 	return s.repo.ListWorkspacesByOwner(ownerID)
 }
 
+func (s *Service) UpdateWorkspace(id, ownerID, name string) (*Workspace, error) {
+	return s.repo.UpdateWorkspace(id, ownerID, name)
+}
+
+func (s *Service) DeleteWorkspace(id, ownerID string) error {
+	return s.repo.DeleteWorkspace(id, ownerID)
+}
+
 func (s *Service) CreateStyleRule(workspaceID, ruleName, prompt string) (*StyleRule, error) {
 	wsID, err := uuid.Parse(workspaceID)
 	if err != nil {

@@ -6,8 +6,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"clipper-backend/app/modules/clips"
 	"clipper-backend/app/modules/core"
 	"clipper-backend/app/modules/core/ai"
+	"clipper-backend/app/modules/jobs"
 	"clipper-backend/app/modules/reviews"
 	"clipper-backend/app/modules/sources"
 	"clipper-backend/app/modules/tracks"
@@ -25,16 +28,34 @@ import (
 	"clipper-backend/pkg/websocket"
 
 	"github.com/labstack/echo/v4"
-	amqp "github.com/rabbitmq/amqp091-go"
 	echoSwagger "github.com/swaggo/echo-swagger"
 )
+
+// pipeline holds everything the asynchronous steps need. The same code serves
+// both queue backends: the RabbitMQ consumers and the database worker call
+// these methods with identical payloads.
+type pipeline struct {
+	cfg        *config.Config
+	queue      jobs.Dispatcher
+	runner     *media.Runner
+	hub        *websocket.Hub
+	aiGW       *ai.Gateway
+	sourceRepo *sources.Repository
+	trackRepo  *tracks.Repository
+	trackSvc   *tracks.Service
+	clipRepo   *clips.Repository
+	coreRepo   *core.Repository
+	reviewRepo *reviews.Repository
+}
 
 func main() {
 	cfg := config.Load()
 
 	// Ensure storage directories exist
-	for _, sub := range []string{"raw", "subtitles", "clips"} {
-		_ = os.MkdirAll(filepath.Join(cfg.StorageRoot, sub), 0o755)
+	for _, sub := range []string{"raw", "subtitles", "clips", "avatars"} {
+		if err := os.MkdirAll(filepath.Join(cfg.StorageRoot, sub), 0o755); err != nil {
+			log.Printf("warning: cannot create storage/%s: %v", sub, err)
+		}
 	}
 
 	db, err := config.ConnectDatabase(cfg)
@@ -49,6 +70,7 @@ func main() {
 		&tracks.ClipTrack{},
 		&clips.RenderedClip{},
 		&reviews.ClipReview{},
+		&jobs.Job{},
 	); err != nil {
 		log.Fatalf("auto-migrate failed: %v", err)
 	}
@@ -60,9 +82,22 @@ func main() {
 
 	rmq, err := config.ConnectRabbitMQ(cfg)
 	if err != nil {
-		log.Printf("warning: rabbitmq unavailable (%v), async workers disabled", err)
+		log.Printf("warning: rabbitmq unavailable (%v), falling back to the database queue", err)
 	}
 	defer rmq.Close()
+
+	// Queue selection: RabbitMQ when reachable, otherwise Postgres-backed jobs
+	// drained by the in-process worker below.
+	jobsRepo := jobs.NewRepository(db)
+	var queue jobs.Dispatcher
+	queueMode := "database"
+	if rmq != nil {
+		queue = jobs.NewRMQDispatcher(rmq)
+		queueMode = "rabbitmq"
+	} else {
+		queue = jobs.NewDBDispatcher(jobsRepo)
+	}
+	log.Printf("queue mode: %s", queueMode)
 
 	wsHub := websocket.NewHub()
 	aiGW := ai.NewGatewayWithConfig(ai.ProviderConfig{
@@ -74,7 +109,16 @@ func main() {
 	})
 	mediaRunner := media.NewRunner(cfg.YTDLPBin, cfg.FFMPEGBin)
 
-	// Repositories & Services
+	// Surface missing external binaries at boot: without them the workers can
+	// consume jobs but every download/cut fails, which looks like a stuck UI.
+	if _, err := exec.LookPath(cfg.FFMPEGBin); err != nil {
+		log.Printf("warning: ffmpeg %q not found on PATH; clip rendering will fail until it is installed", cfg.FFMPEGBin)
+	}
+	if _, err := exec.LookPath(cfg.YTDLPBin); err != nil {
+		log.Printf("warning: yt-dlp %q not found on PATH; URL ingest will fail until it is installed", cfg.YTDLPBin)
+	}
+
+	// Repositories & services
 	authRepo := auth.NewRepository(db)
 	authSvc := auth.NewService(authRepo, cfg.JWTSecret, cfg.JWTExpiresHours)
 
@@ -83,27 +127,70 @@ func main() {
 
 	sourceRepo := sources.NewRepository(db)
 	sourceCache := sources.NewCache(rdb)
-	sourceSvc := sources.NewService(sourceRepo, sourceCache, rmq)
+	sourceSvc := sources.NewService(sourceRepo, sourceCache, queue)
 
 	trackRepo := tracks.NewRepository(db)
 	trackSvc := tracks.NewService(trackRepo, aiGW)
 
 	clipRepo := clips.NewRepository(db)
 	clipCache := clips.NewCache(rdb)
-	clipSvc := clips.NewService(clipRepo, clipCache, rmq)
+	clipSvc := clips.NewService(clipRepo, clipCache, queue)
 
 	reviewRepo := reviews.NewRepository(db)
 	reviewSvc := reviews.NewService(reviewRepo)
 
+	pipe := &pipeline{
+		cfg:        cfg,
+		queue:      queue,
+		runner:     mediaRunner,
+		hub:        wsHub,
+		aiGW:       aiGW,
+		sourceRepo: sourceRepo,
+		trackRepo:  trackRepo,
+		trackSvc:   trackSvc,
+		clipRepo:   clipRepo,
+		coreRepo:   coreRepo,
+		reviewRepo: reviewRepo,
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Start Workers if mode is "all" or "worker"
-	if (cfg.AppMode == "all" || cfg.AppMode == "worker") && rmq != nil {
-		go startIngestWorker(ctx, rmq, cfg, mediaRunner, sourceRepo, wsHub)
-		go startTrackFinderWorker(ctx, rmq, trackSvc, coreRepo, reviewRepo, wsHub)
-		go startClipRenderWorker(ctx, rmq, cfg, mediaRunner, sourceRepo, trackRepo, clipRepo, aiGW, wsHub)
-		go startAuditWorker(ctx, rmq, coreRepo)
+	// The database worker always runs: it drains the fallback queue and also
+	// picks up jobs left behind when the broker was down.
+	worker := jobs.NewWorker(jobsRepo)
+	worker.Register(jobs.TypeIngest, func(ctx context.Context, raw json.RawMessage) error {
+		var payload jobs.IngestPayload
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return err
+		}
+		return pipe.Ingest(ctx, payload)
+	})
+	worker.Register(jobs.TypeTrackFinder, func(ctx context.Context, raw json.RawMessage) error {
+		var payload jobs.TrackFinderPayload
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return err
+		}
+		return pipe.TrackFinder(ctx, payload)
+	})
+	worker.Register(jobs.TypeClipRender, func(ctx context.Context, raw json.RawMessage) error {
+		var payload jobs.ClipRenderPayload
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return err
+		}
+		return pipe.ClipRender(ctx, payload)
+	})
+	worker.Register(jobs.TypeAudit, func(ctx context.Context, raw json.RawMessage) error {
+		return pipe.Audit(ctx, raw)
+	})
+	go worker.Start(ctx)
+
+	// Start RabbitMQ consumers when the broker is available.
+	if rmq != nil && (cfg.AppMode == "all" || cfg.AppMode == "worker") {
+		go startIngestConsumer(ctx, rmq, pipe)
+		go startTrackFinderConsumer(ctx, rmq, pipe)
+		go startClipRenderConsumer(ctx, rmq, pipe)
+		go startAuditConsumer(ctx, rmq, pipe)
 	}
 
 	if cfg.AppMode == "worker" {
@@ -119,10 +206,27 @@ func main() {
 	middleware.RegisterGlobal(e)
 
 	e.GET("/health", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, map[string]string{"status": "ok", "service": cfg.AppName})
+		_, ffmpegErr := exec.LookPath(cfg.FFMPEGBin)
+		_, ytdlpErr := exec.LookPath(cfg.YTDLPBin)
+		pending, _ := jobsRepo.CountPending(c.Request().Context())
+		return c.JSON(http.StatusOK, map[string]interface{}{
+			"status":  "ok",
+			"service": cfg.AppName,
+			// The dashboard adapts its banner to these capabilities.
+			"workers_enabled":  rmq != nil,
+			"queue_mode":       queueMode,
+			"pending_jobs":     pending,
+			"cache_enabled":    rdb != nil,
+			"storage_root":     cfg.StorageRoot,
+			"ffmpeg_available": ffmpegErr == nil,
+			"ytdlp_available":  ytdlpErr == nil,
+			"ffmpeg_bin":       cfg.FFMPEGBin,
+			"ytdlp_bin":        cfg.YTDLPBin,
+		})
 	})
 	e.GET("/swagger/*", echoSwagger.WrapHandler)
 	e.Static("/avatars", filepath.Join(cfg.StorageRoot, "avatars"))
+	e.Static("/thumbnails", filepath.Join(cfg.StorageRoot, "thumbnails"))
 	e.GET("/ws", wsHub.HandleWS)
 
 	api := e.Group("/api/v1")
@@ -156,7 +260,103 @@ func main() {
 	_ = e.Shutdown(shutdownCtx)
 }
 
-func startIngestWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *config.Config, runner *media.Runner, repo *sources.Repository, hub *websocket.Hub) {
+/* -------------------------------------------------------------------------- */
+/* pipeline steps (shared by both queue backends)                             */
+/* -------------------------------------------------------------------------- */
+
+func (p *pipeline) Ingest(ctx context.Context, in jobs.IngestPayload) error {
+	// Uploaded files never need a download step; go straight to track finding.
+	if strings.HasPrefix(in.SourceURL, "local://") {
+		return p.queue.TrackFinder(ctx, jobs.TrackFinderPayload{SourceID: in.SourceID, WorkspaceID: in.WorkspaceID})
+	}
+
+	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "ingesting", ResourceID: in.SourceID, Progress: 10, Message: "Downloading source video"})
+	_ = p.sourceRepo.UpdateStatus(in.SourceID, "downloading", "")
+
+	rawPath, err := p.runner.DownloadSource(ctx, in.SourceURL, filepath.Join(p.cfg.StorageRoot, "raw"), in.SourceID, in.SubLang)
+	if err != nil {
+		_ = p.sourceRepo.UpdateStatus(in.SourceID, "failed", "")
+		p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.SourceID, Message: err.Error()})
+		return err
+	}
+
+	_ = p.sourceRepo.UpdateStatus(in.SourceID, "transcribed", rawPath)
+	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "finding_tracks", ResourceID: in.SourceID, Progress: 40, Message: "Source downloaded, finding tracks"})
+
+	return p.queue.TrackFinder(ctx, jobs.TrackFinderPayload{SourceID: in.SourceID, WorkspaceID: in.WorkspaceID})
+}
+
+func (p *pipeline) TrackFinder(ctx context.Context, in jobs.TrackFinderPayload) error {
+	var stylePrompt string
+	if rules, err := p.coreRepo.ListActiveStyleRules(in.WorkspaceID); err == nil {
+		for _, r := range rules {
+			stylePrompt += r.RuleName + ": " + r.Prompt + "; "
+		}
+	}
+	if revs, err := p.reviewRepo.ListRecentByWorkspace(in.WorkspaceID, 5); err == nil {
+		for _, rv := range revs {
+			stylePrompt += "past_review(" + rv.Decision + "): " + rv.Feedback + "; "
+		}
+	}
+
+	found, err := p.trackSvc.FindAndSaveTracks(ctx, in.WorkspaceID, in.SourceID, "", stylePrompt)
+	if err != nil {
+		p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.SourceID, Message: err.Error()})
+		return err
+	}
+	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "tracks_ready", ResourceID: in.SourceID, Progress: 60, Message: "Candidate tracks ready", Payload: found})
+	return nil
+}
+
+func (p *pipeline) ClipRender(ctx context.Context, in jobs.ClipRenderPayload) error {
+	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "cutting_clip", ResourceID: in.ClipID, Progress: 75, Message: "Rendering vertical clip"})
+
+	src, err := p.sourceRepo.FindByID(in.SourceID)
+	if err != nil {
+		_ = p.clipRepo.UpdateRenderResult(in.ClipID, "failed", "", "", "")
+		return err
+	}
+	trk, err := p.trackRepo.FindByID(in.TrackID)
+	if err != nil {
+		_ = p.clipRepo.UpdateRenderResult(in.ClipID, "failed", "", "", "")
+		return err
+	}
+
+	var clipSRTPath string
+	if srcSRT := media.FindSourceSRT(filepath.Join(p.cfg.StorageRoot, "raw"), in.SourceID); srcSRT != "" {
+		targetSRT := filepath.Join(p.cfg.StorageRoot, "subtitles", in.ClipID+".srt")
+		if err := media.SliceSRT(srcSRT, targetSRT, trk.StartSec, trk.EndSec); err == nil {
+			clipSRTPath = targetSRT
+		}
+	}
+
+	outPath := filepath.Join(p.cfg.StorageRoot, "clips", in.ClipID+".mp4")
+	if err := p.runner.CutClip(ctx, src.RawFilePath, outPath, clipSRTPath, in.AspectRatio, trk.StartSec, trk.EndSec); err != nil {
+		_ = p.clipRepo.UpdateRenderResult(in.ClipID, "failed", "", "", "")
+		p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.ClipID, Message: err.Error()})
+		return err
+	}
+
+	drafts, _ := p.aiGW.DraftCopy(ctx, "Clip highlight", trk.Reason)
+	draftBytes, _ := json.Marshal(drafts)
+	_ = p.clipRepo.UpdateRenderResult(in.ClipID, "ready", outPath, clipSRTPath, string(draftBytes))
+	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "ready_for_review", ResourceID: in.ClipID, Progress: 100, Message: "Clip ready for review"})
+	return nil
+}
+
+func (p *pipeline) Audit(_ context.Context, raw json.RawMessage) error {
+	var entry core.AuditLog
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return err
+	}
+	return p.coreRepo.CreateAuditLog(&entry)
+}
+
+/* -------------------------------------------------------------------------- */
+/* RabbitMQ consumers                                                         */
+/* -------------------------------------------------------------------------- */
+
+func startIngestConsumer(ctx context.Context, rmq *config.RabbitMQ, pipe *pipeline) {
 	msgs, err := rmq.Channel.Consume(config.QueueIngest, "", true, false, false, false, nil)
 	if err != nil {
 		log.Printf("ingest worker consume error: %v", err)
@@ -170,34 +370,18 @@ func startIngestWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *config.Co
 			if !ok {
 				return
 			}
-			var payload struct {
-				SourceID    string `json:"source_id"`
-				WorkspaceID string `json:"workspace_id"`
-				SourceURL   string `json:"source_url"`
-				SubLang     string `json:"sub_lang"`
-			}
+			var payload jobs.IngestPayload
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				continue
 			}
-			hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "ingesting", ResourceID: payload.SourceID, Progress: 10, Message: "Downloading source video"})
-			_ = repo.UpdateStatus(payload.SourceID, "downloading", "")
-
-			rawPath, err := runner.DownloadSource(ctx, payload.SourceURL, filepath.Join(cfg.StorageRoot, "raw"), payload.SourceID, payload.SubLang)
-			if err != nil {
-				_ = repo.UpdateStatus(payload.SourceID, "failed", "")
-				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.SourceID, Message: err.Error()})
-				continue
+			if err := pipe.Ingest(ctx, payload); err != nil {
+				log.Printf("ingest worker: %v", err)
 			}
-			_ = repo.UpdateStatus(payload.SourceID, "transcribed", rawPath)
-			hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "finding_tracks", ResourceID: payload.SourceID, Progress: 40, Message: "Source downloaded, finding tracks"})
-
-			nextBody, _ := json.Marshal(map[string]string{"source_id": payload.SourceID, "workspace_id": payload.WorkspaceID})
-			_ = rmq.Channel.PublishWithContext(ctx, config.ExchangeMedia, config.RoutingTrackFinder, false, false, amqp.Publishing{ContentType: "application/json", Body: nextBody})
 		}
 	}
 }
 
-func startTrackFinderWorker(ctx context.Context, rmq *config.RabbitMQ, trackSvc *tracks.Service, coreRepo *core.Repository, reviewRepo *reviews.Repository, hub *websocket.Hub) {
+func startTrackFinderConsumer(ctx context.Context, rmq *config.RabbitMQ, pipe *pipeline) {
 	msgs, err := rmq.Channel.Consume(config.QueueTrackFinder, "", true, false, false, false, nil)
 	if err != nil {
 		log.Printf("track finder worker consume error: %v", err)
@@ -211,43 +395,24 @@ func startTrackFinderWorker(ctx context.Context, rmq *config.RabbitMQ, trackSvc 
 			if !ok {
 				return
 			}
-			var payload struct {
-				SourceID    string `json:"source_id"`
-				WorkspaceID string `json:"workspace_id"`
-			}
+			var payload jobs.TrackFinderPayload
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				continue
 			}
-
-			var stylePrompt string
-			if rules, err := coreRepo.ListActiveStyleRules(payload.WorkspaceID); err == nil {
-				for _, r := range rules {
-					stylePrompt += r.RuleName + ": " + r.Prompt + "; "
-				}
+			if err := pipe.TrackFinder(ctx, payload); err != nil {
+				log.Printf("track finder worker: %v", err)
 			}
-			if revs, err := reviewRepo.ListRecentByWorkspace(payload.WorkspaceID, 5); err == nil {
-				for _, rv := range revs {
-					stylePrompt += "past_review(" + rv.Decision + "): " + rv.Feedback + "; "
-				}
-			}
-
-			found, err := trackSvc.FindAndSaveTracks(ctx, payload.WorkspaceID, payload.SourceID, "", stylePrompt)
-			if err != nil {
-				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.SourceID, Message: err.Error()})
-				continue
-			}
-			hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "tracks_ready", ResourceID: payload.SourceID, Progress: 60, Message: "Candidate tracks ready", Payload: found})
 		}
 	}
 }
 
-func startClipRenderWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *config.Config, runner *media.Runner, srcRepo *sources.Repository, trkRepo *tracks.Repository, clipRepo *clips.Repository, aiGW *ai.Gateway, hub *websocket.Hub) {
+func startClipRenderConsumer(ctx context.Context, rmq *config.RabbitMQ, pipe *pipeline) {
 	msgs, err := rmq.Channel.Consume(config.QueueClipRender, "", true, false, false, false, nil)
 	if err != nil {
 		log.Printf("clip render worker consume error: %v", err)
 		return
 	}
-	sem := make(chan struct{}, cfg.FFMPEGMaxConcurrency)
+	sem := make(chan struct{}, pipe.cfg.FFMPEGMaxConcurrency)
 
 	for {
 		select {
@@ -257,58 +422,22 @@ func startClipRenderWorker(ctx context.Context, rmq *config.RabbitMQ, cfg *confi
 			if !ok {
 				return
 			}
-			var payload struct {
-				ClipID      string `json:"clip_id"`
-				WorkspaceID string `json:"workspace_id"`
-				SourceID    string `json:"source_id"`
-				TrackID     string `json:"track_id"`
-				AspectRatio string `json:"aspect_ratio"`
-			}
+			var payload jobs.ClipRenderPayload
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				continue
 			}
-
 			sem <- struct{}{}
 			go func() {
 				defer func() { <-sem }()
-				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "cutting_clip", ResourceID: payload.ClipID, Progress: 75, Message: "Rendering 9:16 clip"})
-
-				src, err := srcRepo.FindByID(payload.SourceID)
-				if err != nil {
-					_ = clipRepo.UpdateRenderResult(payload.ClipID, "failed", "", "", "")
-					return
+				if err := pipe.ClipRender(ctx, payload); err != nil {
+					log.Printf("clip render worker: %v", err)
 				}
-				trk, err := trkRepo.FindByID(payload.TrackID)
-				if err != nil {
-					_ = clipRepo.UpdateRenderResult(payload.ClipID, "failed", "", "", "")
-					return
-				}
-
-				var clipSRTPath string
-				if srcSRT := media.FindSourceSRT(filepath.Join(cfg.StorageRoot, "raw"), payload.SourceID); srcSRT != "" {
-					targetSRT := filepath.Join(cfg.StorageRoot, "subtitles", payload.ClipID+".srt")
-					if err := media.SliceSRT(srcSRT, targetSRT, trk.StartSec, trk.EndSec); err == nil {
-						clipSRTPath = targetSRT
-					}
-				}
-
-				outPath := filepath.Join(cfg.StorageRoot, "clips", payload.ClipID+".mp4")
-				if err := runner.CutClip(ctx, src.RawFilePath, outPath, clipSRTPath, payload.AspectRatio, trk.StartSec, trk.EndSec); err != nil {
-					_ = clipRepo.UpdateRenderResult(payload.ClipID, "failed", "", "", "")
-					hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "failed", ResourceID: payload.ClipID, Message: err.Error()})
-					return
-				}
-
-				drafts, _ := aiGW.DraftCopy(ctx, "Clip highlight", trk.Reason)
-				draftBytes, _ := json.Marshal(drafts)
-				_ = clipRepo.UpdateRenderResult(payload.ClipID, "ready", outPath, clipSRTPath, string(draftBytes))
-				hub.Broadcast(websocket.Event{WorkspaceID: payload.WorkspaceID, Type: "ready_for_review", ResourceID: payload.ClipID, Progress: 100, Message: "Clip ready for review"})
 			}()
 		}
 	}
 }
 
-func startAuditWorker(ctx context.Context, rmq *config.RabbitMQ, repo *core.Repository) {
+func startAuditConsumer(ctx context.Context, rmq *config.RabbitMQ, pipe *pipeline) {
 	msgs, err := rmq.Channel.Consume(config.QueueAudit, "", true, false, false, false, nil)
 	if err != nil {
 		log.Printf("audit worker consume error: %v", err)
@@ -322,9 +451,8 @@ func startAuditWorker(ctx context.Context, rmq *config.RabbitMQ, repo *core.Repo
 			if !ok {
 				return
 			}
-			var entry core.AuditLog
-			if err := json.Unmarshal(d.Body, &entry); err == nil {
-				_ = repo.CreateAuditLog(&entry)
+			if err := pipe.Audit(ctx, d.Body); err != nil {
+				log.Printf("audit worker: %v", err)
 			}
 		}
 	}

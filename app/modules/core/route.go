@@ -6,6 +6,8 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	wsGroup := g.Group("/workspaces")
 	wsGroup.POST("", h.CreateWorkspace)
 	wsGroup.GET("", h.ListWorkspaces)
+	wsGroup.PATCH("/:id", h.UpdateWorkspace)
+	wsGroup.DELETE("/:id", h.DeleteWorkspace)
 
 	g.POST("/style-rules", h.CreateStyleRule)
 	g.GET("/style-rules/:workspaceId", h.ListStyleRules)

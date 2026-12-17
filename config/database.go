@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-var Schemas = []string{"auth", "core", "sources", "tracks", "clips", "reviews"}
+var Schemas = []string{"auth", "core", "sources", "tracks", "clips", "reviews", "jobs"}
 
 func ConnectDatabase(cfg *Config) (*gorm.DB, error) {
 	dsn := fmt.Sprintf(

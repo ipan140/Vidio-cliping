@@ -20,6 +20,21 @@ func (r *Repository) ListWorkspacesByOwner(ownerID string) ([]Workspace, error) 
 	return list, err
 }
 
+func (r *Repository) UpdateWorkspace(id, ownerID, name string) (*Workspace, error) {
+	if err := r.db.Model(&Workspace{}).Where("id = ? AND owner_id = ?", id, ownerID).Update("name", name).Error; err != nil {
+		return nil, err
+	}
+	var w Workspace
+	if err := r.db.Where("id = ?", id).First(&w).Error; err != nil {
+		return nil, err
+	}
+	return &w, nil
+}
+
+func (r *Repository) DeleteWorkspace(id, ownerID string) error {
+	return r.db.Where("id = ? AND owner_id = ?", id, ownerID).Delete(&Workspace{}).Error
+}
+
 func (r *Repository) CreateAuditLog(log *AuditLog) error {
 	return r.db.Create(log).Error
 }
