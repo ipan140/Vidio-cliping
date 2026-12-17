@@ -186,6 +186,88 @@ func (h *Handler) ListPresets(c echo.Context) error {
 	return response.OK(c, list, "presets fetched")
 }
 
+func (h *Handler) UpdatePreset(c echo.Context) error {
+	var req createPresetReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	p, err := h.svc.UpdatePreset(c.Param("id"), req.Name, req.AspectRatio, req.BurnSub, req.MinSec, req.MaxSec)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, p, "preset updated")
+}
+
+func (h *Handler) DeletePreset(c echo.Context) error {
+	if err := h.svc.DeletePreset(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "preset deleted")
+}
+
+func (h *Handler) UpdateStyleRule(c echo.Context) error {
+	var req createStyleRuleReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	rule, err := h.svc.UpdateStyleRule(c.Param("id"), req.RuleName, req.Prompt)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, rule, "style rule updated")
+}
+
+func (h *Handler) DeleteStyleRule(c echo.Context) error {
+	if err := h.svc.DeleteStyleRule(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "style rule deleted")
+}
+
+type languageReq struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+func (h *Handler) ListLanguages(c echo.Context) error {
+	list, err := h.svc.ListLanguages()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, list, "languages fetched")
+}
+
+func (h *Handler) CreateLanguage(c echo.Context) error {
+	var req languageReq
+	if err := c.Bind(&req); err != nil || req.Code == "" || req.Label == "" {
+		return response.Error(c, http.StatusBadRequest, "code and label are required")
+	}
+	l, err := h.svc.CreateLanguage(req.Code, req.Label)
+	if err != nil {
+		return response.Error(c, http.StatusConflict, err.Error())
+	}
+	return response.Created(c, l, "language created")
+}
+
+func (h *Handler) UpdateLanguage(c echo.Context) error {
+	var req languageReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	l, err := h.svc.UpdateLanguage(c.Param("id"), req.Code, req.Label)
+	if err != nil {
+		return response.Error(c, http.StatusNotFound, err.Error())
+	}
+	return response.OK(c, l, "language updated")
+}
+
+func (h *Handler) DeleteLanguage(c echo.Context) error {
+	if err := h.svc.DeleteLanguage(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "language deleted")
+}
+
 // DashboardSummary godoc
 // @Summary      Get workspace dashboard summary
 // @Tags         Core

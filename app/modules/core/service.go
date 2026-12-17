@@ -89,6 +89,42 @@ func (s *Service) ListPresets(workspaceID string) ([]Preset, error) {
 	return s.repo.ListPresets(workspaceID)
 }
 
+func (s *Service) UpdatePreset(id, name, aspectRatio string, burnSub bool, minSec, maxSec int) (*Preset, error) {
+	return s.repo.UpdatePreset(id, name, aspectRatio, burnSub, minSec, maxSec)
+}
+
+func (s *Service) DeletePreset(id string) error {
+	return s.repo.DeletePreset(id)
+}
+
+func (s *Service) UpdateStyleRule(id, ruleName, prompt string) (*StyleRule, error) {
+	return s.repo.UpdateStyleRule(id, ruleName, prompt)
+}
+
+func (s *Service) DeleteStyleRule(id string) error {
+	return s.repo.DeleteStyleRule(id)
+}
+
+func (s *Service) ListLanguages() ([]Language, error) {
+	return s.repo.ListLanguages()
+}
+
+func (s *Service) CreateLanguage(code, label string) (*Language, error) {
+	l := &Language{ID: uuid.New(), Code: code, Label: label}
+	if err := s.repo.CreateLanguage(l); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+func (s *Service) UpdateLanguage(id, code, label string) (*Language, error) {
+	return s.repo.UpdateLanguage(id, code, label)
+}
+
+func (s *Service) DeleteLanguage(id string) error {
+	return s.repo.DeleteLanguage(id)
+}
+
 func (s *Service) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
 	return s.repo.GetDashboardSummary(workspaceID)
 }

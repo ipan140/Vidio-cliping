@@ -64,3 +64,12 @@ type Notification struct {
 }
 
 func (Notification) TableName() string { return "core.notifications" }
+
+type Language struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	Code      string    `gorm:"uniqueIndex;not null" json:"code"`
+	Label     string    `gorm:"not null" json:"label"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (Language) TableName() string { return "core.languages" }

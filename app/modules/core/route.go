@@ -11,12 +11,21 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 
 	g.POST("/style-rules", h.CreateStyleRule)
 	g.GET("/style-rules/:workspaceId", h.ListStyleRules)
+	g.PATCH("/style-rules/:id", h.UpdateStyleRule)
+	g.DELETE("/style-rules/:id", h.DeleteStyleRule)
 
 	g.POST("/presets", h.CreatePreset)
 	g.GET("/presets/:workspaceId", h.ListPresets)
+	g.PATCH("/presets/:id", h.UpdatePreset)
+	g.DELETE("/presets/:id", h.DeletePreset)
 
 	g.GET("/dashboard/summary/:workspaceId", h.DashboardSummary)
 
 	g.GET("/notifications", h.ListNotifications)
 	g.PATCH("/notifications/:id/read", h.MarkNotificationRead)
+
+	g.GET("/languages", h.ListLanguages)
+	g.POST("/languages", h.CreateLanguage)
+	g.PATCH("/languages/:id", h.UpdateLanguage)
+	g.DELETE("/languages/:id", h.DeleteLanguage)
 }

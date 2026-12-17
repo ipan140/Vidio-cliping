@@ -59,6 +59,92 @@ func (r *Repository) ListPresets(workspaceID string) ([]Preset, error) {
 	return list, err
 }
 
+func (r *Repository) UpdatePreset(id, name, aspectRatio string, burnSub bool, minSec, maxSec int) (*Preset, error) {
+	updates := map[string]interface{}{"burn_sub": burnSub}
+	if name != "" {
+		updates["name"] = name
+	}
+	if aspectRatio != "" {
+		updates["aspect_ratio"] = aspectRatio
+	}
+	if minSec > 0 {
+		updates["min_sec"] = minSec
+	}
+	if maxSec > 0 {
+		updates["max_sec"] = maxSec
+	}
+	if err := r.db.Model(&Preset{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	var p Preset
+	if err := r.db.Where("id = ?", id).First(&p).Error; err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (r *Repository) DeletePreset(id string) error {
+	return r.db.Where("id = ?", id).Delete(&Preset{}).Error
+}
+
+func (r *Repository) UpdateStyleRule(id, ruleName, prompt string) (*StyleRule, error) {
+	updates := map[string]interface{}{}
+	if ruleName != "" {
+		updates["rule_name"] = ruleName
+	}
+	if prompt != "" {
+		updates["prompt"] = prompt
+	}
+	if len(updates) > 0 {
+		if err := r.db.Model(&StyleRule{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	var rule StyleRule
+	if err := r.db.Where("id = ?", id).First(&rule).Error; err != nil {
+		return nil, err
+	}
+	return &rule, nil
+}
+
+func (r *Repository) DeleteStyleRule(id string) error {
+	return r.db.Where("id = ?", id).Delete(&StyleRule{}).Error
+}
+
+func (r *Repository) ListLanguages() ([]Language, error) {
+	var list []Language
+	err := r.db.Order("created_at ASC").Find(&list).Error
+	return list, err
+}
+
+func (r *Repository) CreateLanguage(l *Language) error {
+	return r.db.Create(l).Error
+}
+
+func (r *Repository) UpdateLanguage(id, code, label string) (*Language, error) {
+	updates := map[string]interface{}{}
+	if code != "" {
+		updates["code"] = code
+	}
+	if label != "" {
+		updates["label"] = label
+	}
+	if len(updates) > 0 {
+		if err := r.db.Model(&Language{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	var l Language
+	if err := r.db.Where("id = ?", id).First(&l).Error; err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
+func (r *Repository) DeleteLanguage(id string) error {
+	return r.db.Where("id = ?", id).Delete(&Language{}).Error
+}
+
 func (r *Repository) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
 	var totalSources, totalClips, approvedReviews, rejectedReviews int64
 	r.db.Table("sources.video_sources").Where("workspace_id = ?", workspaceID).Count(&totalSources)
