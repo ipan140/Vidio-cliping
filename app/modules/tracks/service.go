@@ -18,6 +18,13 @@ func NewService(repo *Repository, aiGW *ai.Gateway) *Service {
 }
 
 func (s *Service) FindAndSaveTracks(ctx context.Context, workspaceID, sourceID, transcript, stylePrompt string) ([]ClipTrack, error) {
+	return s.FindAndSaveTracksWithGateway(ctx, s.aiGW, workspaceID, sourceID, transcript, stylePrompt)
+}
+
+func (s *Service) FindAndSaveTracksWithGateway(ctx context.Context, gw *ai.Gateway, workspaceID, sourceID, transcript, stylePrompt string) ([]ClipTrack, error) {
+	if gw == nil {
+		gw = s.aiGW
+	}
 	wsID, err := uuid.Parse(workspaceID)
 	if err != nil {
 		return nil, err
@@ -27,7 +34,7 @@ func (s *Service) FindAndSaveTracks(ctx context.Context, workspaceID, sourceID, 
 		return nil, err
 	}
 
-	candidates, err := s.aiGW.RankTracks(ctx, transcript, stylePrompt)
+	candidates, err := gw.RankTracks(ctx, transcript, stylePrompt)
 	if err != nil {
 		return nil, err
 	}

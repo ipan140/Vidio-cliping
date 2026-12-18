@@ -145,6 +145,27 @@ func (r *Repository) DeleteLanguage(id string) error {
 	return r.db.Where("id = ?", id).Delete(&Language{}).Error
 }
 
+func (r *Repository) GetAIConfig(workspaceID string) (*AIConfig, error) {
+	var cfg AIConfig
+	if err := r.db.Where("workspace_id = ?", workspaceID).First(&cfg).Error; err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+func (r *Repository) UpsertAIConfig(cfg *AIConfig) error {
+	var existing AIConfig
+	if err := r.db.Where("workspace_id = ?", cfg.WorkspaceID).First(&existing).Error; err == nil {
+		return r.db.Model(&existing).Updates(map[string]interface{}{
+			"provider": cfg.Provider,
+			"model":    cfg.Model,
+			"api_key":  cfg.APIKey,
+			"base_url": cfg.BaseURL,
+		}).Error
+	}
+	return r.db.Create(cfg).Error
+}
+
 func (r *Repository) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
 	var totalSources, totalClips, approvedReviews, rejectedReviews int64
 	r.db.Table("sources.video_sources").Where("workspace_id = ?", workspaceID).Count(&totalSources)

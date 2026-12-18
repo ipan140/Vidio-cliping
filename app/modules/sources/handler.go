@@ -21,8 +21,9 @@ func NewHandler(svc *Service) *Handler {
 }
 
 type ingestReq struct {
-	URL     string `json:"url"`
-	SubLang string `json:"sub_lang"` // e.g. "en,id", "all", "ja"
+	URL       string `json:"url"`
+	SubLang   string `json:"sub_lang"`   // e.g. "en,id", "all", "ja"
+	ClipCount int    `json:"clip_count"` // default 3
 }
 
 // Ingest godoc
@@ -41,7 +42,7 @@ func (h *Handler) Ingest(c echo.Context) error {
 		return response.Error(c, http.StatusBadRequest, "valid url is required")
 	}
 	wsID, _ := c.Get("workspace_id").(string)
-	src, err := h.svc.IngestURL(c.Request().Context(), wsID, req.URL, req.SubLang)
+	src, err := h.svc.IngestURL(c.Request().Context(), wsID, req.URL, req.SubLang, req.ClipCount)
 	if err != nil {
 		return response.Error(c, http.StatusBadRequest, err.Error())
 	}

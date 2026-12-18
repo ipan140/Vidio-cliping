@@ -1,6 +1,10 @@
 package sources
 
-import "gorm.io/gorm"
+import (
+	"os"
+
+	"gorm.io/gorm"
+)
 
 type Repository struct {
 	db *gorm.DB
@@ -65,6 +69,26 @@ func (r *Repository) UpdateGroup(groupID, name, status string) (*VideoGroup, err
 }
 
 func (r *Repository) DeleteSource(id string) error {
+	var src VideoSource
+	if err := r.db.Where("id = ?", id).First(&src).Error; err == nil && src.RawFilePath != "" {
+		_ = os.Remove(src.RawFilePath)
+	}
+	var clipFiles []struct {
+		VideoPath string
+		SRTPath   string
+	}
+	if err := r.db.Table("clips.rendered_clips").Select("video_path, srt_path").Where("source_id = ?", id).Find(&clipFiles).Error; err == nil {
+		for _, f := range clipFiles {
+			if f.VideoPath != "" {
+				_ = os.Remove(f.VideoPath)
+			}
+			if f.SRTPath != "" {
+				_ = os.Remove(f.SRTPath)
+			}
+		}
+	}
+	_ = r.db.Exec("DELETE FROM clips.rendered_clips WHERE source_id = ?", id).Error
+	_ = r.db.Exec("DELETE FROM tracks.clip_tracks WHERE source_id = ?", id).Error
 	return r.db.Where("id = ?", id).Delete(&VideoSource{}).Error
 }
 

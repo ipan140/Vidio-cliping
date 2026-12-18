@@ -73,3 +73,15 @@ type Language struct {
 }
 
 func (Language) TableName() string { return "core.languages" }
+
+type AIConfig struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID uuid.UUID `gorm:"type:uuid;uniqueIndex;not null" json:"workspace_id"`
+	Provider    string    `gorm:"default:none" json:"provider"` // gemini | openai | ollama | none
+	Model       string    `json:"model"`
+	APIKey      string    `json:"api_key"`
+	BaseURL     string    `json:"base_url"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (AIConfig) TableName() string { return "core.ai_configs" }

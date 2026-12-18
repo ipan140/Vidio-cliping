@@ -308,6 +308,38 @@ paths:
       summary: Download clip .srt subtitle
       tags:
       - Clips
+  /clips/{id}/thumbnail:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: Workspace ID
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: string
+      - description: Clip ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Thumbnail image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Upload custom thumbnail for clip
+      tags:
+      - Clips
   /clips/{id}/video:
     get:
       parameters:

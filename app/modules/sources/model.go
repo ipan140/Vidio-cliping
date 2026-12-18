@@ -26,6 +26,7 @@ type VideoSource struct {
 	SourceURL   string     `gorm:"not null" json:"source_url"`
 	Title       string    `json:"title"`
 	SubLang     string    `gorm:"default:en,id" json:"sub_lang"`
+	ClipCount   int       `gorm:"default:3" json:"clip_count"`
 	DurationSec float64   `json:"duration_sec"`
 	RawFilePath string    `json:"raw_file_path"`
 	Status      string    `gorm:"default:queued" json:"status"` // queued | downloading | transcribed | failed

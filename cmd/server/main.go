@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -65,7 +66,7 @@ func main() {
 
 	if err := db.AutoMigrate(
 		&auth.User{}, &auth.Session{}, &auth.APIKey{},
-		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{}, &core.Notification{}, &core.Language{},
+		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{}, &core.Notification{}, &core.Language{}, &core.AIConfig{},
 		&sources.VideoGroup{}, &sources.VideoSource{}, &sources.Transcript{}, &sources.TranscriptSegment{},
 		&tracks.ClipTrack{},
 		&clips.RenderedClip{},
@@ -299,7 +300,42 @@ func (p *pipeline) TrackFinder(ctx context.Context, in jobs.TrackFinderPayload) 
 		}
 	}
 
-	found, err := p.trackSvc.FindAndSaveTracks(ctx, in.WorkspaceID, in.SourceID, "", stylePrompt)
+	gw := p.aiGW
+	if aiCfg, err := p.coreRepo.GetAIConfig(in.WorkspaceID); err == nil && aiCfg.Provider != "" && aiCfg.Provider != "none" {
+		gw = ai.NewGatewayWithConfig(ai.ProviderConfig{
+			Provider:      aiCfg.Provider,
+			Model:         aiCfg.Model,
+			BaseURL:       aiCfg.BaseURL,
+			GeminiAPIKey:  aiCfg.APIKey,
+			OpenAIAPIKey:  aiCfg.APIKey,
+			OllamaBaseURL: aiCfg.BaseURL,
+		})
+	}
+	clipCount := 3
+	if src, err := p.sourceRepo.FindByID(in.SourceID); err == nil && src.ClipCount > 0 {
+		clipCount = src.ClipCount
+	}
+	stylePrompt = fmt.Sprintf("Pilih tepat %d klip terbaik. ", clipCount) + stylePrompt
+
+	transcript := ""
+	if srtFile := media.FindSourceSRT(filepath.Join(p.cfg.StorageRoot, "raw"), in.SourceID); srtFile != "" {
+		if b, err := os.ReadFile(srtFile); err == nil {
+			transcript = string(b)
+			if len(transcript) > 12000 {
+				transcript = transcript[:12000]
+			}
+		}
+	}
+	if transcript == "" {
+		dur := 180.0
+		if src, err := p.sourceRepo.FindByID(in.SourceID); err == nil && src.RawFilePath != "" {
+			if d := p.runner.ProbeDuration(ctx, src.RawFilePath); d > 0 {
+				dur = d
+			}
+		}
+		transcript = fmt.Sprintf("Durasi total video: %.0f detik. Pilih sendiri 3 momen terbaik (start_sec dan end_sec, durasi 20-55 detik) secara bebas di rentang 0 sampai %.0f detik sesuai aturan gaya.", dur, dur)
+	}
+	found, err := p.trackSvc.FindAndSaveTracksWithGateway(ctx, gw, in.WorkspaceID, in.SourceID, transcript, stylePrompt)
 	if err != nil {
 		p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.SourceID, Message: err.Error()})
 		return err

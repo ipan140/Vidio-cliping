@@ -28,4 +28,7 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	g.POST("/languages", h.CreateLanguage)
 	g.PATCH("/languages/:id", h.UpdateLanguage)
 	g.DELETE("/languages/:id", h.DeleteLanguage)
+
+	g.GET("/ai-config/:workspaceId", h.GetAIConfig)
+	g.PUT("/ai-config/:workspaceId", h.SaveAIConfig)
 }

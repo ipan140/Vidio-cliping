@@ -268,6 +268,33 @@ func (h *Handler) DeleteLanguage(c echo.Context) error {
 	return response.OK(c, nil, "language deleted")
 }
 
+type aiConfigReq struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	APIKey   string `json:"api_key"`
+	BaseURL  string `json:"base_url"`
+}
+
+func (h *Handler) GetAIConfig(c echo.Context) error {
+	cfg, err := h.svc.GetAIConfig(c.Param("workspaceId"))
+	if err != nil {
+		return response.OK(c, map[string]string{"provider": "none", "model": "", "api_key": "", "base_url": ""}, "default ai config")
+	}
+	return response.OK(c, cfg, "ai config fetched")
+}
+
+func (h *Handler) SaveAIConfig(c echo.Context) error {
+	var req aiConfigReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	cfg, err := h.svc.SaveAIConfig(c.Param("workspaceId"), req.Provider, req.Model, req.APIKey, req.BaseURL)
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, err.Error())
+	}
+	return response.OK(c, cfg, "ai config saved")
+}
+
 // DashboardSummary godoc
 // @Summary      Get workspace dashboard summary
 // @Tags         Core

@@ -23,6 +23,7 @@ type TrackCandidate struct {
 type ProviderConfig struct {
 	Provider      string
 	Model         string
+	BaseURL       string
 	GeminiAPIKey  string
 	OpenAIAPIKey  string
 	OllamaBaseURL string
@@ -48,10 +49,25 @@ func NewGatewayWithConfig(cfg ProviderConfig) *Gateway {
 	case "gemini":
 		return &Gateway{provider: &geminiProvider{apiKey: cfg.GeminiAPIKey, model: cfg.Model, client: client}}
 	case "openai":
-		return &Gateway{provider: &openaiProvider{apiKey: cfg.OpenAIAPIKey, model: cfg.Model, client: client}}
+		ep := cfg.BaseURL
+		if ep == "" {
+			ep = "https://api.openai.com/v1/chat/completions"
+		}
+		return &Gateway{provider: &openaiProvider{apiKey: cfg.OpenAIAPIKey, model: cfg.Model, baseURL: ep, client: client}}
+	case "deepseek":
+		ep := cfg.BaseURL
+		if ep == "" {
+			ep = "https://api.deepseek.com/chat/completions"
+		}
+		return &Gateway{provider: &openaiProvider{apiKey: cfg.OpenAIAPIKey, model: cfg.Model, baseURL: ep, client: client}}
 	case "ollama":
 		return &Gateway{provider: &ollamaProvider{baseURL: cfg.OllamaBaseURL, model: cfg.Model, client: client}}
+	case "none", "":
+		return &Gateway{provider: &deterministicProvider{}}
 	default:
+		if cfg.BaseURL != "" {
+			return &Gateway{provider: &openaiProvider{apiKey: cfg.OpenAIAPIKey, model: cfg.Model, baseURL: cfg.BaseURL, client: client}}
+		}
 		return &Gateway{provider: &deterministicProvider{}}
 	}
 }
@@ -169,11 +185,12 @@ func (g *geminiProvider) DraftCopy(ctx context.Context, hook, snippet string) (m
 	return (&deterministicProvider{}).DraftCopy(ctx, hook, snippet)
 }
 
-// --- OpenAI Provider ---
+// --- OpenAI / DeepSeek Provider ---
 type openaiProvider struct {
-	apiKey string
-	model  string
-	client *http.Client
+	apiKey  string
+	model   string
+	baseURL string
+	client  *http.Client
 }
 
 func (o *openaiProvider) Name() string { return "openai" }
@@ -193,7 +210,11 @@ func (o *openaiProvider) RankTracks(ctx context.Context, transcript, stylePrompt
 			{"role": "user", "content": fmt.Sprintf("Style: %s\nTranscript: %s", stylePrompt, transcript)},
 		},
 	})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
+	endpoint := o.baseURL
+	if endpoint == "" {
+		endpoint = "https://api.openai.com/v1/chat/completions"
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+o.apiKey)
 	resp, err := o.client.Do(req)

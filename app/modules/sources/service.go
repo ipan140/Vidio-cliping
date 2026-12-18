@@ -19,7 +19,7 @@ func NewService(repo *Repository, cache *Cache, queue jobs.Dispatcher) *Service 
 	return &Service{repo: repo, cache: cache, queue: queue}
 }
 
-func (s *Service) IngestURL(ctx context.Context, workspaceID, rawURL, subLang string) (*VideoSource, error) {
+func (s *Service) IngestURL(ctx context.Context, workspaceID, rawURL, subLang string, clipCount int) (*VideoSource, error) {
 	u, err := url.ParseRequestURI(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, err
@@ -32,11 +32,15 @@ func (s *Service) IngestURL(ctx context.Context, workspaceID, rawURL, subLang st
 	if subLang == "" {
 		subLang = "en,id"
 	}
+	if clipCount <= 0 {
+		clipCount = 3
+	}
 	src := &VideoSource{
 		ID:          uuid.New(),
 		WorkspaceID: wsID,
 		SourceURL:   rawURL,
 		SubLang:     subLang,
+		ClipCount:   clipCount,
 		Status:      "queued",
 	}
 	if err := s.repo.Create(src); err != nil {

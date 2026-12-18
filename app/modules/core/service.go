@@ -125,6 +125,29 @@ func (s *Service) DeleteLanguage(id string) error {
 	return s.repo.DeleteLanguage(id)
 }
 
+func (s *Service) GetAIConfig(workspaceID string) (*AIConfig, error) {
+	return s.repo.GetAIConfig(workspaceID)
+}
+
+func (s *Service) SaveAIConfig(workspaceID, provider, model, apiKey, baseURL string) (*AIConfig, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &AIConfig{
+		ID:          uuid.New(),
+		WorkspaceID: wsID,
+		Provider:    provider,
+		Model:       model,
+		APIKey:      apiKey,
+		BaseURL:     baseURL,
+	}
+	if err := s.repo.UpsertAIConfig(cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
 func (s *Service) GetDashboardSummary(workspaceID string) (map[string]int64, error) {
 	return s.repo.GetDashboardSummary(workspaceID)
 }
