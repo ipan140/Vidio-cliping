@@ -119,7 +119,7 @@ func (r *Runner) CutClip(ctx context.Context, inputPath, outputPath, srtPath, as
 	vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h)
 	if srtPath != "" {
 		escapedSRT := strings.ReplaceAll(filepath.ToSlash(srtPath), ":", "\\:")
-		vf = fmt.Sprintf("%s,subtitles='%s'", vf, escapedSRT)
+		vf = fmt.Sprintf("%s,subtitles='%s':force_style='FontSize=14,Outline=1,Shadow=0,MarginV=42'", vf, escapedSRT)
 	}
 
 	args := []string{

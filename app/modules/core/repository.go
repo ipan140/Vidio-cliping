@@ -186,7 +186,8 @@ func (r *Repository) CreateNotification(n *Notification) error {
 
 func (r *Repository) ListNotifications(userID string) ([]Notification, error) {
 	var list []Notification
-	err := r.db.Where("user_id = ?", userID).Order("created_at DESC").Limit(50).Find(&list).Error
+	err := r.db.Where("user_id = ? OR workspace_id IN (SELECT id FROM core.workspaces WHERE owner_id = ?)", userID, userID).
+		Order("created_at DESC").Limit(50).Find(&list).Error
 	return list, err
 }
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+
+	"github.com/google/uuid"
 	"net/http"
 	"os"
 	"os/exec"
@@ -282,6 +284,10 @@ func (p *pipeline) Ingest(ctx context.Context, in jobs.IngestPayload) error {
 	}
 
 	_ = p.sourceRepo.UpdateStatus(in.SourceID, "transcribed", rawPath)
+	if dur := p.runner.ProbeDuration(ctx, rawPath); dur > 0 {
+		_ = p.sourceRepo.UpdateDuration(in.SourceID, dur)
+	}
+	notifyWorkspace(p, in.WorkspaceID, "Unduhan Selesai (40%)", "Video berhasil diunduh, sedang mencari momen AI.", "info")
 	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "finding_tracks", ResourceID: in.SourceID, Progress: 40, Message: "Source downloaded, finding tracks"})
 
 	return p.queue.TrackFinder(ctx, jobs.TrackFinderPayload{SourceID: in.SourceID, WorkspaceID: in.WorkspaceID})
@@ -315,7 +321,16 @@ func (p *pipeline) TrackFinder(ctx context.Context, in jobs.TrackFinderPayload) 
 	if src, err := p.sourceRepo.FindByID(in.SourceID); err == nil && src.ClipCount > 0 {
 		clipCount = src.ClipCount
 	}
-	stylePrompt = fmt.Sprintf("Pilih tepat %d klip terbaik. ", clipCount) + stylePrompt
+	minSec, maxSec := 20, 55
+	if presets, err := p.coreRepo.ListPresets(in.WorkspaceID); err == nil && len(presets) > 0 {
+		if presets[0].MinSec > 0 {
+			minSec = presets[0].MinSec
+		}
+		if presets[0].MaxSec > 0 {
+			maxSec = presets[0].MaxSec
+		}
+	}
+	stylePrompt = fmt.Sprintf("Pilih tepat %d klip terbaik (durasi masing-masing %d-%d detik). ", clipCount, minSec, maxSec) + stylePrompt
 
 	transcript := ""
 	if srtFile := media.FindSourceSRT(filepath.Join(p.cfg.StorageRoot, "raw"), in.SourceID); srtFile != "" {
@@ -333,7 +348,7 @@ func (p *pipeline) TrackFinder(ctx context.Context, in jobs.TrackFinderPayload) 
 				dur = d
 			}
 		}
-		transcript = fmt.Sprintf("Durasi total video: %.0f detik. Pilih sendiri 3 momen terbaik (start_sec dan end_sec, durasi 20-55 detik) secara bebas di rentang 0 sampai %.0f detik sesuai aturan gaya.", dur, dur)
+		transcript = fmt.Sprintf("Durasi total video: %.0f detik. Pilih sendiri %d momen terbaik (start_sec dan end_sec, durasi 20-55 detik) secara bebas di rentang 0 sampai %.0f detik sesuai aturan gaya.", dur, clipCount, dur)
 	}
 	found, err := p.trackSvc.FindAndSaveTracksWithGateway(ctx, gw, in.WorkspaceID, in.SourceID, transcript, stylePrompt)
 	if err != nil {
@@ -341,6 +356,7 @@ func (p *pipeline) TrackFinder(ctx context.Context, in jobs.TrackFinderPayload) 
 		return err
 	}
 	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "tracks_ready", ResourceID: in.SourceID, Progress: 60, Message: "Candidate tracks ready", Payload: found})
+	notifyWorkspace(p, in.WorkspaceID, "Kandidat Klip Siap (60%)", fmt.Sprintf("%d momen terbaik siap dirender.", len(found)), "success")
 	return nil
 }
 
@@ -377,7 +393,23 @@ func (p *pipeline) ClipRender(ctx context.Context, in jobs.ClipRenderPayload) er
 	draftBytes, _ := json.Marshal(drafts)
 	_ = p.clipRepo.UpdateRenderResult(in.ClipID, "ready", outPath, clipSRTPath, string(draftBytes))
 	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "ready_for_review", ResourceID: in.ClipID, Progress: 100, Message: "Clip ready for review"})
+	notifyWorkspace(p, in.WorkspaceID, "Klip Siap (100%)", "Render klip selesai dan siap direview.", "success")
 	return nil
+}
+
+func notifyWorkspace(p *pipeline, workspaceID, title, message, typ string) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return
+	}
+	_ = p.coreRepo.CreateNotification(&core.Notification{
+		ID:          uuid.New(),
+		WorkspaceID: wsID,
+		UserID:      wsID,
+		Title:       title,
+		Message:     message,
+		Type:        typ,
+	})
 }
 
 func (p *pipeline) Audit(_ context.Context, raw json.RawMessage) error {

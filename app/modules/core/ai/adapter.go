@@ -44,7 +44,7 @@ func NewGateway(providerName string) *Gateway {
 }
 
 func NewGatewayWithConfig(cfg ProviderConfig) *Gateway {
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 180 * time.Second}
 	switch strings.ToLower(cfg.Provider) {
 	case "gemini":
 		return &Gateway{provider: &geminiProvider{apiKey: cfg.GeminiAPIKey, model: cfg.Model, client: client}}
@@ -206,7 +206,7 @@ func (o *openaiProvider) RankTracks(ctx context.Context, transcript, stylePrompt
 	body, _ := json.Marshal(map[string]interface{}{
 		"model": model,
 		"messages": []map[string]string{
-			{"role": "system", "content": "Return 3 best clip moments as JSON array [{start_sec,end_sec,score,reason,hook}]."},
+			{"role": "system", "content": "Return the requested number of best clip moments (default 3) as JSON array [{start_sec,end_sec,score,reason,hook}]."},
 			{"role": "user", "content": fmt.Sprintf("Style: %s\nTranscript: %s", stylePrompt, transcript)},
 		},
 	})
