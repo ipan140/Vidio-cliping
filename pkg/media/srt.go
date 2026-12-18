@@ -9,7 +9,26 @@ import (
 	"strings"
 )
 
-var srtTimeRe = regexp.MustCompile(`(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})`)
+var (
+	srtTimeRe = regexp.MustCompile(`(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})`)
+	tagRe     = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)`)
+	fillerRe  = regexp.MustCompile(`(?i)\b(eh|em|hmm+|anu)\b,?\s*`)
+	punctRe   = regexp.MustCompile(`([!?])+`)
+	dotsRe    = regexp.MustCompile(`\.{4,}`)
+	spaceRe   = regexp.MustCompile(`\s+`)
+	trailRe   = regexp.MustCompile(`[.,]+$`)
+)
+
+func cleanSubtitleText(raw string) string {
+	s := tagRe.ReplaceAllString(raw, "")
+	s = fillerRe.ReplaceAllString(s, "")
+	s = punctRe.ReplaceAllString(s, "$1")
+	s = dotsRe.ReplaceAllString(s, "...")
+	s = spaceRe.ReplaceAllString(s, " ")
+	s = strings.TrimSpace(s)
+	s = trailRe.ReplaceAllString(s, "")
+	return strings.TrimSpace(s)
+}
 
 // FindSourceSRT finds the first .srt file matching sourceID in rawDir.
 func FindSourceSRT(rawDir, sourceID string) string {
@@ -66,7 +85,10 @@ func SliceSRT(inputSRT, outputSRT string, startSec, endSec float64) error {
 			continue
 		}
 
-		text := strings.Join(lines[timeLineIdx+1:], "\n")
+		text := cleanSubtitleText(strings.Join(lines[timeLineIdx+1:], " "))
+		if text == "" {
+			continue
+		}
 		outBlocks = append(outBlocks, fmt.Sprintf("%d\n%s --> %s\n%s", idx, formatSRTTime(adjStart), formatSRTTime(adjEnd), text))
 		idx++
 	}
