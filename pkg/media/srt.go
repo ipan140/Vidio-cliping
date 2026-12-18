@@ -27,7 +27,7 @@ func cleanSubtitleText(raw string) string {
 	s = spaceRe.ReplaceAllString(s, " ")
 	s = strings.TrimSpace(s)
 	s = trailRe.ReplaceAllString(s, "")
-	return strings.TrimSpace(s)
+	return strings.ToUpper(strings.TrimSpace(s))
 }
 
 // FindSourceSRT finds the first .srt file matching sourceID in rawDir.
