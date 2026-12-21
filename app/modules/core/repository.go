@@ -218,6 +218,71 @@ func (r *Repository) DeleteAIConfig(id string) error {
 	return r.db.Where("id = ?", id).Delete(&AIConfig{}).Error
 }
 
+func (r *Repository) GetBranding(workspaceID string) (*BrandingConfig, error) {
+	var b BrandingConfig
+	if err := r.db.Where("workspace_id = ? AND enabled = ?", workspaceID, true).First(&b).Error; err != nil {
+		if err2 := r.db.Where("workspace_id = ?", workspaceID).Order("updated_at DESC").First(&b).Error; err2 != nil {
+			return nil, err2
+		}
+	}
+	return &b, nil
+}
+
+func (r *Repository) ListBrandings(workspaceID string) ([]BrandingConfig, error) {
+	var list []BrandingConfig
+	if err := r.db.Where("workspace_id = ?", workspaceID).Order("updated_at DESC").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (r *Repository) CreateBranding(b *BrandingConfig) error {
+	var count int64
+	r.db.Model(&BrandingConfig{}).Where("workspace_id = ? AND enabled = ?", b.WorkspaceID, true).Count(&count)
+	if count == 0 {
+		b.Enabled = true
+	} else if b.Enabled {
+		_ = r.db.Model(&BrandingConfig{}).Where("workspace_id = ?", b.WorkspaceID).Update("enabled", false).Error
+	}
+	return r.db.Create(b).Error
+}
+
+func (r *Repository) ActivateBranding(id string) error {
+	var b BrandingConfig
+	if err := r.db.Where("id = ?", id).First(&b).Error; err != nil {
+		return err
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&BrandingConfig{}).Where("workspace_id = ?", b.WorkspaceID).Update("enabled", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(&BrandingConfig{}).Where("id = ?", b.ID).Update("enabled", true).Error
+	})
+}
+
+func (r *Repository) DeleteBranding(id string) error {
+	return r.db.Where("id = ?", id).Delete(&BrandingConfig{}).Error
+}
+
+func (r *Repository) UpdateBrandingLogo(id, logoPath string) error {
+	return r.db.Model(&BrandingConfig{}).Where("id = ?", id).Update("logo_path", logoPath).Error
+}
+
+func (r *Repository) UpsertBranding(b *BrandingConfig) error {
+	var existing BrandingConfig
+	if err := r.db.Where("workspace_id = ?", b.WorkspaceID).First(&existing).Error; err == nil {
+		updates := map[string]interface{}{
+			"enabled":        b.Enabled,
+			"watermark_text": b.WatermarkText,
+		}
+		if b.LogoPath != "" {
+			updates["logo_path"] = b.LogoPath
+		}
+		return r.db.Model(&existing).Updates(updates).Error
+	}
+	return r.db.Create(b).Error
+}
+
 func (r *Repository) UpsertAIConfig(cfg *AIConfig) error {
 	encKey, err := crypto.EncryptSecret(cfg.APIKey)
 	if err != nil {

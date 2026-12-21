@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -110,16 +111,55 @@ func (r *Runner) CutVerticalClip(ctx context.Context, inputPath, outputPath, srt
 
 // CutClip cuts a segment, crops/scales to the target aspectRatio, and optionally burns SRT subtitles.
 func (r *Runner) CutClip(ctx context.Context, inputPath, outputPath, srtPath, aspectRatio string, startSec, endSec float64) error {
+	return r.CutClipWithBranding(ctx, inputPath, outputPath, srtPath, aspectRatio, "", "", startSec, endSec)
+}
+
+// CutClipWithBranding cuts a segment, applies framing, optional SRT subtitles, optional top-left logo overlay, and optional watermark text.
+func (r *Runner) CutClipWithBranding(ctx context.Context, inputPath, outputPath, srtPath, aspectRatio, logoPath, watermarkText string, startSec, endSec float64) error {
 	duration := endSec - startSec
 	if duration <= 0 {
 		return fmt.Errorf("invalid clip duration: %.2f", duration)
 	}
 
 	w, h := ResolveDimensions(aspectRatio)
-	vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h)
+	var vf string
+	if h > w {
+		// Zoomed blurred-background layout: ~62% height box matching the reference proportions.
+		fgH := int(float64(h) * 0.62)
+		if fgH%2 != 0 {
+			fgH++
+		}
+		vf = fmt.Sprintf("split=2[bg][fg];[bg]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,boxblur=20:5[bg2];[fg]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2", w, h, w, h, w, fgH, w, fgH)
+	} else {
+		vf = fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h)
+	}
 	if srtPath != "" {
 		escapedSRT := strings.ReplaceAll(filepath.ToSlash(srtPath), ":", "\\:")
-		vf = fmt.Sprintf("%s,subtitles='%s':force_style='FontName=Montserrat ExtraBold,FontSize=13,Bold=1,PrimaryColour=&H001BE0FF,OutlineColour=&H00000000,BackColour=&H64000000,Outline=1.5,Shadow=1,MarginL=24,MarginR=24,MarginV=45,Alignment=2'", vf, escapedSRT)
+		vf = fmt.Sprintf("%s,subtitles='%s':force_style='FontName=Montserrat ExtraBold,FontSize=10,Bold=1,PrimaryColour=&H001BE0FF,OutlineColour=&H00000000,BackColour=&H64000000,Outline=1.2,Shadow=1,MarginL=20,MarginR=20,MarginV=38,Alignment=2'", vf, escapedSRT)
+	}
+
+	hasLogo := false
+	if logoPath != "" {
+		if _, err := os.Stat(logoPath); err == nil {
+			hasLogo = true
+		}
+	}
+
+	textX := 48
+	textY := 76
+	if hasLogo {
+		textX = 218
+		textY = 110
+	}
+	if watermarkText != "" {
+		escText := strings.NewReplacer("\\", "\\\\", ":", "\\:", "'", "\\'").Replace(strings.ToUpper(watermarkText))
+		fontOpt := ""
+		if _, err := os.Stat(`C:\Windows\Fonts\arialbd.ttf`); err == nil {
+			fontOpt = "fontfile='C\\:/Windows/Fonts/arialbd.ttf':"
+		} else if _, err := os.Stat(`C:\Windows\Fonts\arial.ttf`); err == nil {
+			fontOpt = "fontfile='C\\:/Windows/Fonts/arial.ttf':"
+		}
+		vf = fmt.Sprintf("%s,drawtext=%stext='%s':fontcolor=white:fontsize=34:x=%d:y=%d:shadowcolor=black@0.85:shadowx=2:shadowy=2", vf, fontOpt, escText, textX, textY)
 	}
 
 	args := []string{
@@ -127,14 +167,22 @@ func (r *Runner) CutClip(ctx context.Context, inputPath, outputPath, srtPath, as
 		"-ss", fmt.Sprintf("%.3f", startSec),
 		"-t", fmt.Sprintf("%.3f", duration),
 		"-i", inputPath,
-		"-vf", vf,
+	}
+	if hasLogo {
+		args = append(args, "-i", logoPath,
+			"-filter_complex", fmt.Sprintf("[0:v]%s[base];[1:v]scale=145:-1[logo];[base][logo]overlay=48:64", vf),
+		)
+	} else {
+		args = append(args, "-vf", vf)
+	}
+	args = append(args,
 		"-c:v", "libx264",
 		"-preset", "fast",
 		"-crf", "23",
 		"-c:a", "aac",
 		"-b:a", "128k",
 		outputPath,
-	}
+	)
 
 	cmd := exec.CommandContext(ctx, r.FFMPEGBin, args...)
 	out, err := cmd.CombinedOutput()

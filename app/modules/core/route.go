@@ -36,4 +36,13 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	g.POST("/ai-configs/:workspaceId", h.CreateAIConfig)
 	g.POST("/ai-configs/:id/activate", h.ActivateAIConfig)
 	g.DELETE("/ai-configs/:id", h.DeleteAIConfig)
+	g.GET("/branding/:workspaceId", h.GetBranding)
+	g.PUT("/branding/:workspaceId", h.SaveBranding)
+	g.POST("/branding/:workspaceId/logo", h.UploadBrandingLogo)
+	g.GET("/branding/:workspaceId/logo", h.GetBrandingLogo)
+	g.GET("/brandings/:workspaceId", h.ListBrandings)
+	g.POST("/brandings/:workspaceId", h.CreateBranding)
+	g.POST("/brandings/:id/activate", h.ActivateBranding)
+	g.POST("/brandings/:id/logo", h.UploadBrandingLogoByID)
+	g.DELETE("/brandings/:id", h.DeleteBranding)
 }

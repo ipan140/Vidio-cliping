@@ -1,7 +1,10 @@
 package core
 
 import (
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"clipper-backend/pkg/crypto"
@@ -478,6 +481,228 @@ func (h *Handler) DeleteAIConfig(c echo.Context) error {
 		return response.Error(c, http.StatusInternalServerError, err.Error())
 	}
 	return response.OK(c, nil, "ai config deleted")
+}
+
+type brandingReq struct {
+	Enabled       bool   `json:"enabled"`
+	WatermarkText string `json:"watermark_text"`
+}
+
+// GetBranding godoc
+// @Summary      Get workspace branding/watermark config
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        workspaceId  path      string  true  "Workspace ID"
+// @Success      200          {object}  response.APIResponse
+// @Router       /branding/{workspaceId} [get]
+func (h *Handler) GetBranding(c echo.Context) error {
+	b, err := h.svc.GetBranding(c.Param("workspaceId"))
+	if err != nil {
+		return response.OK(c, map[string]interface{}{"enabled": false, "watermark_text": "", "logo_path": ""}, "default branding")
+	}
+	return response.OK(c, b, "branding fetched")
+}
+
+// SaveBranding godoc
+// @Summary      Save workspace branding/watermark config
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        workspaceId  path      string       true  "Workspace ID"
+// @Param        body         body      brandingReq  true  "Branding"
+// @Success      200          {object}  response.APIResponse
+// @Router       /branding/{workspaceId} [put]
+func (h *Handler) SaveBranding(c echo.Context) error {
+	var req brandingReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	b, err := h.svc.SaveBranding(c.Param("workspaceId"), req.Enabled, req.WatermarkText, "")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, err.Error())
+	}
+	return response.OK(c, b, "branding saved")
+}
+
+// UploadBrandingLogo godoc
+// @Summary      Upload workspace branding logo image
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        workspaceId  path      string  true  "Workspace ID"
+// @Param        file         formData  file    true  "Logo image (PNG/JPG)"
+// @Success      200          {object}  response.APIResponse
+// @Router       /branding/{workspaceId}/logo [post]
+func (h *Handler) UploadBrandingLogo(c echo.Context) error {
+	wsID := c.Param("workspaceId")
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "file logo wajib diunggah")
+	}
+	src, err := fh.Open()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer src.Close()
+
+	ext := strings.ToLower(filepath.Ext(fh.Filename))
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" {
+		ext = ".png"
+	}
+	dir := filepath.Join("storage", "branding")
+	_ = os.MkdirAll(dir, 0o755)
+	dstPath := filepath.Join(dir, wsID+ext)
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer dst.Close()
+	if _, err := io.Copy(dst, src); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+
+	existing, _ := h.svc.GetBranding(wsID)
+	enabled := true
+	text := ""
+	if existing != nil {
+		enabled = existing.Enabled
+		text = existing.WatermarkText
+	}
+	b, err := h.svc.SaveBranding(wsID, enabled, text, dstPath)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, b, "logo uploaded")
+}
+
+// GetBrandingLogo godoc
+// @Summary      Get workspace branding logo image
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      image/png
+// @Param        workspaceId  path  string  true  "Workspace ID"
+// @Success      200          {file}  binary
+// @Router       /branding/{workspaceId}/logo [get]
+func (h *Handler) GetBrandingLogo(c echo.Context) error {
+	b, err := h.svc.GetBranding(c.Param("workspaceId"))
+	if err != nil || b.LogoPath == "" {
+		return response.Error(c, http.StatusNotFound, "logo belum diunggah")
+	}
+	return c.File(b.LogoPath)
+}
+
+// ListBrandings godoc
+// @Summary      List branding profiles in workspace
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        workspaceId  path      string  true  "Workspace ID"
+// @Success      200          {object}  response.APIResponse
+// @Router       /brandings/{workspaceId} [get]
+func (h *Handler) ListBrandings(c echo.Context) error {
+	list, err := h.svc.ListBrandings(c.Param("workspaceId"))
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, list, "brandings fetched")
+}
+
+// CreateBranding godoc
+// @Summary      Create a branding profile
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        workspaceId  path      string       true  "Workspace ID"
+// @Param        body         body      brandingReq  true  "Branding"
+// @Success      200          {object}  response.APIResponse
+// @Router       /brandings/{workspaceId} [post]
+func (h *Handler) CreateBranding(c echo.Context) error {
+	var req brandingReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	b, err := h.svc.CreateBranding(c.Param("workspaceId"), req.WatermarkText, "")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, err.Error())
+	}
+	return response.OK(c, b, "branding created")
+}
+
+// ActivateBranding godoc
+// @Summary      Activate a branding profile
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Branding ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /brandings/{id}/activate [post]
+func (h *Handler) ActivateBranding(c echo.Context) error {
+	if err := h.svc.ActivateBranding(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "branding activated")
+}
+
+// DeleteBranding godoc
+// @Summary      Delete a branding profile
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Branding ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /brandings/{id} [delete]
+func (h *Handler) DeleteBranding(c echo.Context) error {
+	if err := h.svc.DeleteBranding(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "branding deleted")
+}
+
+// UploadBrandingLogoByID godoc
+// @Summary      Upload logo image for a specific branding profile
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        id    path      string  true  "Branding ID"
+// @Param        file  formData  file    true  "Logo image (PNG/JPG/WEBP)"
+// @Success      200   {object}  response.APIResponse
+// @Router       /brandings/{id}/logo [post]
+func (h *Handler) UploadBrandingLogoByID(c echo.Context) error {
+	id := c.Param("id")
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, "file logo wajib diunggah")
+	}
+	src, err := fh.Open()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer src.Close()
+
+	ext := strings.ToLower(filepath.Ext(fh.Filename))
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" {
+		ext = ".png"
+	}
+	dir := filepath.Join("storage", "branding")
+	_ = os.MkdirAll(dir, 0o755)
+	dstPath := filepath.Join(dir, id+ext)
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	defer dst.Close()
+	if _, err := io.Copy(dst, src); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	if err := h.svc.UpdateBrandingLogo(id, dstPath); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, map[string]string{"logo_path": dstPath}, "logo uploaded")
 }
 
 // DashboardSummary godoc

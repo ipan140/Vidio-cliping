@@ -164,6 +164,62 @@ func (s *Service) DeleteAIConfig(id string) error {
 	return s.repo.DeleteAIConfig(id)
 }
 
+func (s *Service) GetBranding(workspaceID string) (*BrandingConfig, error) {
+	return s.repo.GetBranding(workspaceID)
+}
+
+func (s *Service) ListBrandings(workspaceID string) ([]BrandingConfig, error) {
+	return s.repo.ListBrandings(workspaceID)
+}
+
+func (s *Service) CreateBranding(workspaceID, watermarkText, logoPath string) (*BrandingConfig, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	b := &BrandingConfig{
+		ID:            uuid.New(),
+		WorkspaceID:   wsID,
+		Enabled:       false,
+		WatermarkText: watermarkText,
+		LogoPath:      logoPath,
+	}
+	if err := s.repo.CreateBranding(b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (s *Service) ActivateBranding(id string) error {
+	return s.repo.ActivateBranding(id)
+}
+
+func (s *Service) DeleteBranding(id string) error {
+	return s.repo.DeleteBranding(id)
+}
+
+func (s *Service) UpdateBrandingLogo(id, logoPath string) error {
+	return s.repo.UpdateBrandingLogo(id, logoPath)
+}
+
+func (s *Service) SaveBranding(workspaceID string, enabled bool, watermarkText, logoPath string) (*BrandingConfig, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	b := &BrandingConfig{
+		ID:            uuid.New(),
+		WorkspaceID:   wsID,
+		Enabled:       enabled,
+		WatermarkText: watermarkText,
+		LogoPath:      logoPath,
+	}
+	if err := s.repo.UpsertBranding(b); err != nil {
+		return nil, err
+	}
+	return s.repo.GetBranding(workspaceID)
+}
+
 func (s *Service) SaveAIConfig(workspaceID, provider, model, apiKey, baseURL string) (*AIConfig, error) {
 	wsID, err := uuid.Parse(workspaceID)
 	if err != nil {

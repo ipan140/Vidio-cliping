@@ -68,7 +68,7 @@ func main() {
 
 	if err := db.AutoMigrate(
 		&auth.User{}, &auth.Session{}, &auth.APIKey{},
-		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{}, &core.Notification{}, &core.Language{}, &core.AIConfig{},
+		&core.Workspace{}, &core.Preset{}, &core.StyleRule{}, &core.AuditLog{}, &core.Notification{}, &core.Language{}, &core.AIConfig{}, &core.BrandingConfig{},
 		&sources.VideoGroup{}, &sources.VideoSource{}, &sources.Transcript{}, &sources.TranscriptSegment{},
 		&tracks.ClipTrack{},
 		&clips.RenderedClip{},
@@ -77,6 +77,9 @@ func main() {
 	); err != nil {
 		log.Fatalf("auto-migrate failed: %v", err)
 	}
+	_ = db.Exec(`DROP INDEX IF EXISTS core.idx_core_branding_configs_workspace_id`).Error
+	_ = db.Exec(`DROP INDEX IF EXISTS core.idx_branding_configs_workspace_id`).Error
+	_ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_core_branding_configs_workspace_id ON core.branding_configs (workspace_id)`).Error
 
 	rdb, err := config.ConnectRedis(cfg)
 	if err != nil {
@@ -330,30 +333,86 @@ func (p *pipeline) TrackFinder(ctx context.Context, in jobs.TrackFinderPayload) 
 			maxSec = presets[0].MaxSec
 		}
 	}
-	stylePrompt = fmt.Sprintf("Pilih tepat %d klip terbaik (durasi masing-masing %d-%d detik). ", clipCount, minSec, maxSec) + stylePrompt
+	stylePrompt = fmt.Sprintf("Pilih tepat %d klip terbaik (durasi masing-masing %d-%d detik). WAJIB setiap klip memiliki start_sec dan end_sec yang berbeda, tersebar merata di seluruh durasi video, dan tidak boleh tumpang tindih. ", clipCount, minSec, maxSec) + stylePrompt
 
-	transcript := ""
+	rawTranscript := ""
 	if srtFile := media.FindSourceSRT(filepath.Join(p.cfg.StorageRoot, "raw"), in.SourceID); srtFile != "" {
 		if b, err := os.ReadFile(srtFile); err == nil {
-			transcript = string(b)
-			if len(transcript) > 12000 {
-				transcript = transcript[:12000]
-			}
+			rawTranscript = string(b)
 		}
 	}
-	if transcript == "" {
+	if rawTranscript == "" {
 		dur := 180.0
 		if src, err := p.sourceRepo.FindByID(in.SourceID); err == nil && src.RawFilePath != "" {
 			if d := p.runner.ProbeDuration(ctx, src.RawFilePath); d > 0 {
 				dur = d
 			}
 		}
-		transcript = fmt.Sprintf("Durasi total video: %.0f detik. Pilih sendiri %d momen terbaik (start_sec dan end_sec, durasi 20-55 detik) secara bebas di rentang 0 sampai %.0f detik sesuai aturan gaya.", dur, clipCount, dur)
+		rawTranscript = fmt.Sprintf("Durasi total video: %.0f detik. Pilih sendiri %d momen terbaik (start_sec dan end_sec, durasi %d-%d detik) secara bebas di rentang 0 sampai %.0f detik sesuai aturan gaya.", dur, clipCount, minSec, maxSec, dur)
 	}
-	found, err := p.trackSvc.FindAndSaveTracksWithGateway(ctx, gw, in.WorkspaceID, in.SourceID, transcript, stylePrompt)
-	if err != nil {
-		p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.SourceID, Message: err.Error()})
-		return err
+
+	var found []tracks.ClipTrack
+	if len(rawTranscript) > 6000 && clipCount > 5 {
+		numChunks := (clipCount + 4) / 5
+		maxChunks := len(rawTranscript) / 4000
+		if maxChunks < 1 {
+			maxChunks = 1
+		}
+		if numChunks > maxChunks {
+			numChunks = maxChunks
+		}
+		chunkLen := len(rawTranscript) / numChunks
+		remaining := clipCount
+		for i := 0; i < numChunks && remaining > 0; i++ {
+			perChunk := remaining / (numChunks - i)
+			if perChunk < 1 {
+				perChunk = 1
+			}
+			remaining -= perChunk
+			start := i * chunkLen
+			end := start + chunkLen
+			if i == numChunks-1 || end > len(rawTranscript) {
+				end = len(rawTranscript)
+			}
+			seg := rawTranscript[start:end]
+			if len(seg) > 12000 {
+				seg = seg[:12000]
+			}
+			segPrompt := fmt.Sprintf("Segmen %d/%d: Pilih tepat %d klip terbaik (durasi %d-%d detik) dari transkrip segmen ini. WAJIB start_sec dan end_sec berbeda dan tidak tumpang tindih. ", i+1, numChunks, perChunk, minSec, maxSec) + stylePrompt
+			batch, err := p.trackSvc.FindAndSaveTracksWithGateway(ctx, gw, in.WorkspaceID, in.SourceID, seg, segPrompt)
+			if err != nil {
+				continue
+			}
+			found = append(found, batch...)
+		}
+		if len(found) == 0 {
+			err := fmt.Errorf("tidak ada kandidat klip yang berhasil dihasilkan dari %d segmen", numChunks)
+			p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.SourceID, Message: err.Error()})
+			return err
+		}
+	} else {
+		transcript := rawTranscript
+		if len(transcript) > 15000 {
+			const chunks = 5
+			const chunkSize = 3000
+			step := (len(transcript) - chunkSize) / (chunks - 1)
+			parts := make([]string, 0, chunks)
+			for i := 0; i < chunks; i++ {
+				start := i * step
+				end := start + chunkSize
+				if end > len(transcript) {
+					end = len(transcript)
+				}
+				parts = append(parts, transcript[start:end])
+			}
+			transcript = strings.Join(parts, "\n\n...\n\n")
+		}
+		var err error
+		found, err = p.trackSvc.FindAndSaveTracksWithGateway(ctx, gw, in.WorkspaceID, in.SourceID, transcript, stylePrompt)
+		if err != nil {
+			p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.SourceID, Message: err.Error()})
+			return err
+		}
 	}
 	p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "tracks_ready", ResourceID: in.SourceID, Progress: 60, Message: "Candidate tracks ready", Payload: found})
 	notifyWorkspace(p, in.WorkspaceID, "Kandidat Klip Siap (60%)", fmt.Sprintf("%d momen terbaik siap dirender.", len(found)), "success")
@@ -383,7 +442,12 @@ func (p *pipeline) ClipRender(ctx context.Context, in jobs.ClipRenderPayload) er
 	}
 
 	outPath := filepath.Join(p.cfg.StorageRoot, "clips", in.ClipID+".mp4")
-	if err := p.runner.CutClip(ctx, src.RawFilePath, outPath, clipSRTPath, in.AspectRatio, trk.StartSec, trk.EndSec); err != nil {
+	logoPath, watermarkText := "", ""
+	if b, err := p.coreRepo.GetBranding(in.WorkspaceID); err == nil && b.Enabled {
+		logoPath = b.LogoPath
+		watermarkText = b.WatermarkText
+	}
+	if err := p.runner.CutClipWithBranding(ctx, src.RawFilePath, outPath, clipSRTPath, in.AspectRatio, logoPath, watermarkText, trk.StartSec, trk.EndSec); err != nil {
 		_ = p.clipRepo.UpdateRenderResult(in.ClipID, "failed", "", "", "")
 		p.hub.Broadcast(websocket.Event{WorkspaceID: in.WorkspaceID, Type: "failed", ResourceID: in.ClipID, Message: err.Error()})
 		return err

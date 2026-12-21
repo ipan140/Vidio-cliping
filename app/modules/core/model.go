@@ -87,3 +87,14 @@ type AIConfig struct {
 }
 
 func (AIConfig) TableName() string { return "core.ai_configs" }
+
+type BrandingConfig struct {
+	ID            uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	WorkspaceID   uuid.UUID `gorm:"type:uuid;index;not null" json:"workspace_id"`
+	Enabled       bool      `gorm:"default:false" json:"enabled"`
+	LogoPath      string    `json:"logo_path"`
+	WatermarkText string    `json:"watermark_text"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+func (BrandingConfig) TableName() string { return "core.branding_configs" }
