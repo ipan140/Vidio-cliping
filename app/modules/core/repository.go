@@ -1,6 +1,9 @@
 package core
 
-import "gorm.io/gorm"
+import (
+	"clipper-backend/pkg/crypto"
+	"gorm.io/gorm"
+)
 
 type Repository struct {
 	db *gorm.DB
@@ -87,6 +90,19 @@ func (r *Repository) DeletePreset(id string) error {
 	return r.db.Where("id = ?", id).Delete(&Preset{}).Error
 }
 
+func (r *Repository) ActivatePreset(id string) error {
+	var p Preset
+	if err := r.db.Where("id = ?", id).First(&p).Error; err != nil {
+		return err
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&Preset{}).Where("workspace_id = ?", p.WorkspaceID).Update("is_active", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Preset{}).Where("id = ?", p.ID).Update("is_active", true).Error
+	})
+}
+
 func (r *Repository) UpdateStyleRule(id, ruleName, prompt string) (*StyleRule, error) {
 	updates := map[string]interface{}{}
 	if ruleName != "" {
@@ -147,13 +163,67 @@ func (r *Repository) DeleteLanguage(id string) error {
 
 func (r *Repository) GetAIConfig(workspaceID string) (*AIConfig, error) {
 	var cfg AIConfig
-	if err := r.db.Where("workspace_id = ?", workspaceID).First(&cfg).Error; err != nil {
-		return nil, err
+	if err := r.db.Where("workspace_id = ? AND is_active = ?", workspaceID, true).First(&cfg).Error; err != nil {
+		if err2 := r.db.Where("workspace_id = ?", workspaceID).Order("updated_at DESC").First(&cfg).Error; err2 != nil {
+			return nil, err2
+		}
+	}
+	if plain, err := crypto.DecryptSecret(cfg.APIKey); err == nil {
+		cfg.APIKey = plain
 	}
 	return &cfg, nil
 }
 
+func (r *Repository) ListAIConfigs(workspaceID string) ([]AIConfig, error) {
+	var list []AIConfig
+	if err := r.db.Where("workspace_id = ?", workspaceID).Order("updated_at DESC").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if plain, err := crypto.DecryptSecret(list[i].APIKey); err == nil {
+			list[i].APIKey = plain
+		}
+	}
+	return list, nil
+}
+
+func (r *Repository) CreateAIConfig(cfg *AIConfig) error {
+	encKey, err := crypto.EncryptSecret(cfg.APIKey)
+	if err != nil {
+		return err
+	}
+	cfg.APIKey = encKey
+	var count int64
+	r.db.Model(&AIConfig{}).Where("workspace_id = ? AND is_active = ?", cfg.WorkspaceID, true).Count(&count)
+	if count == 0 {
+		cfg.IsActive = true
+	}
+	return r.db.Create(cfg).Error
+}
+
+func (r *Repository) ActivateAIConfig(id string) error {
+	var cfg AIConfig
+	if err := r.db.Where("id = ?", id).First(&cfg).Error; err != nil {
+		return err
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&AIConfig{}).Where("workspace_id = ?", cfg.WorkspaceID).Update("is_active", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(&AIConfig{}).Where("id = ?", cfg.ID).Update("is_active", true).Error
+	})
+}
+
+func (r *Repository) DeleteAIConfig(id string) error {
+	return r.db.Where("id = ?", id).Delete(&AIConfig{}).Error
+}
+
 func (r *Repository) UpsertAIConfig(cfg *AIConfig) error {
+	encKey, err := crypto.EncryptSecret(cfg.APIKey)
+	if err != nil {
+		return err
+	}
+	cfg.APIKey = encKey
 	var existing AIConfig
 	if err := r.db.Where("workspace_id = ?", cfg.WorkspaceID).First(&existing).Error; err == nil {
 		return r.db.Model(&existing).Updates(map[string]interface{}{

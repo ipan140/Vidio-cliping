@@ -97,6 +97,10 @@ func (s *Service) DeletePreset(id string) error {
 	return s.repo.DeletePreset(id)
 }
 
+func (s *Service) ActivatePreset(id string) error {
+	return s.repo.ActivatePreset(id)
+}
+
 func (s *Service) UpdateStyleRule(id, ruleName, prompt string) (*StyleRule, error) {
 	return s.repo.UpdateStyleRule(id, ruleName, prompt)
 }
@@ -127,6 +131,37 @@ func (s *Service) DeleteLanguage(id string) error {
 
 func (s *Service) GetAIConfig(workspaceID string) (*AIConfig, error) {
 	return s.repo.GetAIConfig(workspaceID)
+}
+
+func (s *Service) ListAIConfigs(workspaceID string) ([]AIConfig, error) {
+	return s.repo.ListAIConfigs(workspaceID)
+}
+
+func (s *Service) CreateAIConfig(workspaceID, provider, model, apiKey, baseURL string) (*AIConfig, error) {
+	wsID, err := uuid.Parse(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &AIConfig{
+		ID:          uuid.New(),
+		WorkspaceID: wsID,
+		Provider:    provider,
+		Model:       model,
+		APIKey:      apiKey,
+		BaseURL:     baseURL,
+	}
+	if err := s.repo.CreateAIConfig(cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func (s *Service) ActivateAIConfig(id string) error {
+	return s.repo.ActivateAIConfig(id)
+}
+
+func (s *Service) DeleteAIConfig(id string) error {
+	return s.repo.DeleteAIConfig(id)
 }
 
 func (s *Service) SaveAIConfig(workspaceID, provider, model, apiKey, baseURL string) (*AIConfig, error) {

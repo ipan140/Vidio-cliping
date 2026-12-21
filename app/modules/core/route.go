@@ -17,6 +17,7 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 	g.POST("/presets", h.CreatePreset)
 	g.GET("/presets/:workspaceId", h.ListPresets)
 	g.PATCH("/presets/:id", h.UpdatePreset)
+	g.POST("/presets/:id/activate", h.ActivatePreset)
 	g.DELETE("/presets/:id", h.DeletePreset)
 
 	g.GET("/dashboard/summary/:workspaceId", h.DashboardSummary)
@@ -31,4 +32,8 @@ func RegisterRoutes(g *echo.Group, h *Handler) {
 
 	g.GET("/ai-config/:workspaceId", h.GetAIConfig)
 	g.PUT("/ai-config/:workspaceId", h.SaveAIConfig)
+	g.GET("/ai-configs/:workspaceId", h.ListAIConfigs)
+	g.POST("/ai-configs/:workspaceId", h.CreateAIConfig)
+	g.POST("/ai-configs/:id/activate", h.ActivateAIConfig)
+	g.DELETE("/ai-configs/:id", h.DeleteAIConfig)
 }

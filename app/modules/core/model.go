@@ -24,6 +24,7 @@ type Preset struct {
 	BurnSub     bool      `gorm:"default:true" json:"burn_sub"`
 	MinSec      int       `gorm:"default:15" json:"min_sec"`
 	MaxSec      int       `gorm:"default:60" json:"max_sec"`
+	IsActive    bool      `gorm:"default:false" json:"is_active"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -76,11 +77,12 @@ func (Language) TableName() string { return "core.languages" }
 
 type AIConfig struct {
 	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
-	WorkspaceID uuid.UUID `gorm:"type:uuid;uniqueIndex;not null" json:"workspace_id"`
+	WorkspaceID uuid.UUID `gorm:"type:uuid;index;not null" json:"workspace_id"`
 	Provider    string    `gorm:"default:none" json:"provider"` // gemini | openai | ollama | none
 	Model       string    `json:"model"`
 	APIKey      string    `json:"api_key"`
 	BaseURL     string    `json:"base_url"`
+	IsActive    bool      `gorm:"default:false" json:"is_active"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 

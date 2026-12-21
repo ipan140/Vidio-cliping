@@ -2,7 +2,9 @@ package core
 
 import (
 	"net/http"
+	"strings"
 
+	"clipper-backend/pkg/crypto"
 	"clipper-backend/pkg/response"
 
 	"github.com/labstack/echo/v4"
@@ -186,6 +188,16 @@ func (h *Handler) ListPresets(c echo.Context) error {
 	return response.OK(c, list, "presets fetched")
 }
 
+// UpdatePreset godoc
+// @Summary      Update a render preset
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string     true  "Preset ID"
+// @Param        body  body      presetReq  true  "Preset"
+// @Success      200   {object}  response.APIResponse
+// @Router       /presets/{id} [patch]
 func (h *Handler) UpdatePreset(c echo.Context) error {
 	var req createPresetReq
 	if err := c.Bind(&req); err != nil {
@@ -198,6 +210,14 @@ func (h *Handler) UpdatePreset(c echo.Context) error {
 	return response.OK(c, p, "preset updated")
 }
 
+// DeletePreset godoc
+// @Summary      Delete a render preset
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Preset ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /presets/{id} [delete]
 func (h *Handler) DeletePreset(c echo.Context) error {
 	if err := h.svc.DeletePreset(c.Param("id")); err != nil {
 		return response.Error(c, http.StatusInternalServerError, err.Error())
@@ -205,6 +225,31 @@ func (h *Handler) DeletePreset(c echo.Context) error {
 	return response.OK(c, nil, "preset deleted")
 }
 
+// ActivatePreset godoc
+// @Summary      Activate a render preset
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Preset ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /presets/{id}/activate [post]
+func (h *Handler) ActivatePreset(c echo.Context) error {
+	if err := h.svc.ActivatePreset(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "preset activated")
+}
+
+// UpdateStyleRule godoc
+// @Summary      Update a style rule
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string        true  "Style Rule ID"
+// @Param        body  body      styleRuleReq  true  "Style Rule"
+// @Success      200   {object}  response.APIResponse
+// @Router       /style-rules/{id} [patch]
 func (h *Handler) UpdateStyleRule(c echo.Context) error {
 	var req createStyleRuleReq
 	if err := c.Bind(&req); err != nil {
@@ -217,6 +262,14 @@ func (h *Handler) UpdateStyleRule(c echo.Context) error {
 	return response.OK(c, rule, "style rule updated")
 }
 
+// DeleteStyleRule godoc
+// @Summary      Delete a style rule
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Style Rule ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /style-rules/{id} [delete]
 func (h *Handler) DeleteStyleRule(c echo.Context) error {
 	if err := h.svc.DeleteStyleRule(c.Param("id")); err != nil {
 		return response.Error(c, http.StatusInternalServerError, err.Error())
@@ -229,6 +282,14 @@ type languageReq struct {
 	Label string `json:"label"`
 }
 
+// ListLanguages godoc
+// @Summary      List languages in workspace
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        workspaceId  path      string  true  "Workspace ID"
+// @Success      200          {object}  response.APIResponse
+// @Router       /languages/{workspaceId} [get]
 func (h *Handler) ListLanguages(c echo.Context) error {
 	list, err := h.svc.ListLanguages()
 	if err != nil {
@@ -237,6 +298,15 @@ func (h *Handler) ListLanguages(c echo.Context) error {
 	return response.OK(c, list, "languages fetched")
 }
 
+// CreateLanguage godoc
+// @Summary      Create a language
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      langReq  true  "Language"
+// @Success      200   {object}  response.APIResponse
+// @Router       /languages [post]
 func (h *Handler) CreateLanguage(c echo.Context) error {
 	var req languageReq
 	if err := c.Bind(&req); err != nil || req.Code == "" || req.Label == "" {
@@ -249,6 +319,16 @@ func (h *Handler) CreateLanguage(c echo.Context) error {
 	return response.Created(c, l, "language created")
 }
 
+// UpdateLanguage godoc
+// @Summary      Update a language
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id    path      string   true  "Language ID"
+// @Param        body  body      langReq  true  "Language"
+// @Success      200   {object}  response.APIResponse
+// @Router       /languages/{id} [patch]
 func (h *Handler) UpdateLanguage(c echo.Context) error {
 	var req languageReq
 	if err := c.Bind(&req); err != nil {
@@ -261,6 +341,14 @@ func (h *Handler) UpdateLanguage(c echo.Context) error {
 	return response.OK(c, l, "language updated")
 }
 
+// DeleteLanguage godoc
+// @Summary      Delete a language
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "Language ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /languages/{id} [delete]
 func (h *Handler) DeleteLanguage(c echo.Context) error {
 	if err := h.svc.DeleteLanguage(c.Param("id")); err != nil {
 		return response.Error(c, http.StatusInternalServerError, err.Error())
@@ -275,24 +363,121 @@ type aiConfigReq struct {
 	BaseURL  string `json:"base_url"`
 }
 
+// GetAIConfig godoc
+// @Summary      Get active AI config in workspace
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        workspaceId  path      string  true  "Workspace ID"
+// @Success      200          {object}  response.APIResponse
+// @Router       /ai-config/{workspaceId} [get]
 func (h *Handler) GetAIConfig(c echo.Context) error {
 	cfg, err := h.svc.GetAIConfig(c.Param("workspaceId"))
 	if err != nil {
 		return response.OK(c, map[string]string{"provider": "none", "model": "", "api_key": "", "base_url": ""}, "default ai config")
 	}
+	cfg.APIKey = crypto.MaskSecret(cfg.APIKey)
 	return response.OK(c, cfg, "ai config fetched")
 }
 
+// SaveAIConfig godoc
+// @Summary      Save AI config in workspace
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        workspaceId  path      string       true  "Workspace ID"
+// @Param        body         body      aiConfigReq  true  "AI Config"
+// @Success      200          {object}  response.APIResponse
+// @Router       /ai-config/{workspaceId} [put]
 func (h *Handler) SaveAIConfig(c echo.Context) error {
 	var req aiConfigReq
 	if err := c.Bind(&req); err != nil {
 		return response.Error(c, http.StatusBadRequest, "invalid payload")
 	}
+	if strings.Contains(req.APIKey, "••••") {
+		if existing, err := h.svc.GetAIConfig(c.Param("workspaceId")); err == nil {
+			req.APIKey = existing.APIKey
+		}
+	}
 	cfg, err := h.svc.SaveAIConfig(c.Param("workspaceId"), req.Provider, req.Model, req.APIKey, req.BaseURL)
 	if err != nil {
 		return response.Error(c, http.StatusBadRequest, err.Error())
 	}
+	cfg.APIKey = crypto.MaskSecret(cfg.APIKey)
 	return response.OK(c, cfg, "ai config saved")
+}
+
+// ListAIConfigs godoc
+// @Summary      List AI provider configs in workspace
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        workspaceId  path      string  true  "Workspace ID"
+// @Success      200          {object}  response.APIResponse
+// @Router       /ai-configs/{workspaceId} [get]
+func (h *Handler) ListAIConfigs(c echo.Context) error {
+	list, err := h.svc.ListAIConfigs(c.Param("workspaceId"))
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	for i := range list {
+		list[i].APIKey = crypto.MaskSecret(list[i].APIKey)
+	}
+	return response.OK(c, list, "ai configs fetched")
+}
+
+// CreateAIConfig godoc
+// @Summary      Create AI provider config
+// @Tags         Core
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        workspaceId  path      string       true  "Workspace ID"
+// @Param        body         body      aiConfigReq  true  "AI Config"
+// @Success      200          {object}  response.APIResponse
+// @Router       /ai-configs/{workspaceId} [post]
+func (h *Handler) CreateAIConfig(c echo.Context) error {
+	var req aiConfigReq
+	if err := c.Bind(&req); err != nil {
+		return response.Error(c, http.StatusBadRequest, "invalid payload")
+	}
+	cfg, err := h.svc.CreateAIConfig(c.Param("workspaceId"), req.Provider, req.Model, req.APIKey, req.BaseURL)
+	if err != nil {
+		return response.Error(c, http.StatusBadRequest, err.Error())
+	}
+	cfg.APIKey = crypto.MaskSecret(cfg.APIKey)
+	return response.OK(c, cfg, "ai config created")
+}
+
+// ActivateAIConfig godoc
+// @Summary      Activate an AI provider config
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "AI Config ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /ai-configs/{id}/activate [post]
+func (h *Handler) ActivateAIConfig(c echo.Context) error {
+	if err := h.svc.ActivateAIConfig(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "ai config activated")
+}
+
+// DeleteAIConfig godoc
+// @Summary      Delete an AI provider config
+// @Tags         Core
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "AI Config ID"
+// @Success      200  {object}  response.APIResponse
+// @Router       /ai-configs/{id} [delete]
+func (h *Handler) DeleteAIConfig(c echo.Context) error {
+	if err := h.svc.DeleteAIConfig(c.Param("id")); err != nil {
+		return response.Error(c, http.StatusInternalServerError, err.Error())
+	}
+	return response.OK(c, nil, "ai config deleted")
 }
 
 // DashboardSummary godoc
