@@ -104,6 +104,23 @@ func ResolveDimensions(aspectRatio string) (int, int) {
 	}
 }
 
+// ProbeChannel returns the uploader/channel name for a remote video URL via yt-dlp.
+func (r *Runner) ProbeChannel(ctx context.Context, rawURL string) string {
+	if rawURL == "" || (!strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://")) {
+		return ""
+	}
+	cmd := exec.CommandContext(ctx, r.YTDLPBin, "--no-warnings", "--skip-download", "--print", "%(uploader)s", rawURL)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	name := strings.TrimSpace(string(out))
+	if name == "" || name == "NA" {
+		return ""
+	}
+	return name
+}
+
 // CutVerticalClip cuts a segment, crops/scales to 9:16 (1080x1920), and optionally burns SRT subtitles.
 func (r *Runner) CutVerticalClip(ctx context.Context, inputPath, outputPath, srtPath string, startSec, endSec float64) error {
 	return r.CutClip(ctx, inputPath, outputPath, srtPath, "9:16", startSec, endSec)
@@ -151,15 +168,42 @@ func (r *Runner) CutClipWithBranding(ctx context.Context, inputPath, outputPath,
 		textX = 218
 		textY = 110
 	}
+	ytIconPath := filepath.Join("storage", "assets", "youtube.png")
+	hasYTIcon := false
+	ytIconY := 0
+	if _, err := os.Stat(ytIconPath); err == nil {
+		hasYTIcon = true
+	}
+
 	if watermarkText != "" {
-		escText := strings.NewReplacer("\\", "\\\\", ":", "\\:", "'", "\\'").Replace(strings.ToUpper(watermarkText))
 		fontOpt := ""
 		if _, err := os.Stat(`C:\Windows\Fonts\arialbd.ttf`); err == nil {
 			fontOpt = "fontfile='C\\:/Windows/Fonts/arialbd.ttf':"
 		} else if _, err := os.Stat(`C:\Windows\Fonts\arial.ttf`); err == nil {
 			fontOpt = "fontfile='C\\:/Windows/Fonts/arial.ttf':"
 		}
-		vf = fmt.Sprintf("%s,drawtext=%stext='%s':fontcolor=white:fontsize=34:x=%d:y=%d:shadowcolor=black@0.85:shadowx=2:shadowy=2", vf, fontOpt, escText, textX, textY)
+		lines := strings.Split(strings.ToUpper(watermarkText), "\n")
+		for idx, line := range lines {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			escText := strings.NewReplacer("\\", "\\\\", ":", "\\:", "'", "\\'").Replace(line)
+			ly := textY - (len(lines)-1)*14 + idx*38
+			lx := textX
+			if strings.HasPrefix(line, "YT ") {
+				if hasYTIcon {
+					ytIconY = ly - 3
+					lx = textX + 42
+				} else {
+					// Fallback sleek red YouTube badge before the channel name.
+					vf = fmt.Sprintf("%s,drawbox=x=%d:y=%d:w=34:h=24:color=#FF0000@1:t=fill", vf, textX, ly+2)
+					vf = fmt.Sprintf("%s,drawtext=%stext='▶':fontcolor=white:fontsize=16:x=%d:y=%d", vf, fontOpt, textX+10, ly+5)
+					lx = textX + 42
+				}
+			}
+			vf = fmt.Sprintf("%s,drawtext=%stext='%s':fontcolor=white:fontsize=30:x=%d:y=%d:borderw=2:bordercolor=black@0.75:shadowcolor=black@0.8:shadowx=2:shadowy=2", vf, fontOpt, escText, lx, ly)
+		}
 	}
 
 	args := []string{
@@ -168,9 +212,18 @@ func (r *Runner) CutClipWithBranding(ctx context.Context, inputPath, outputPath,
 		"-t", fmt.Sprintf("%.3f", duration),
 		"-i", inputPath,
 	}
-	if hasLogo {
+	useYT := hasYTIcon && ytIconY > 0
+	if hasLogo && useYT {
+		args = append(args, "-i", logoPath, "-i", ytIconPath,
+			"-filter_complex", fmt.Sprintf("[0:v]%s[base];[1:v]scale=145:145:force_original_aspect_ratio=increase,crop=145:145,format=yuva420p,geq=lum='p(X,Y)':a='if(lte(hypot(X-72,Y-72),72),255,0)'[logo];[base][logo]overlay=48:64[withlogo];[2:v]scale=34:-1[yt];[withlogo][yt]overlay=%d:%d", vf, textX, ytIconY),
+		)
+	} else if hasLogo {
 		args = append(args, "-i", logoPath,
-			"-filter_complex", fmt.Sprintf("[0:v]%s[base];[1:v]scale=145:-1[logo];[base][logo]overlay=48:64", vf),
+			"-filter_complex", fmt.Sprintf("[0:v]%s[base];[1:v]scale=145:145:force_original_aspect_ratio=increase,crop=145:145,format=yuva420p,geq=lum='p(X,Y)':a='if(lte(hypot(X-72,Y-72),72),255,0)'[logo];[base][logo]overlay=48:64", vf),
+		)
+	} else if useYT {
+		args = append(args, "-i", ytIconPath,
+			"-filter_complex", fmt.Sprintf("[0:v]%s[base];[1:v]scale=38:-1[yt];[base][yt]overlay=%d:%d", vf, textX, ytIconY),
 		)
 	} else {
 		args = append(args, "-vf", vf)

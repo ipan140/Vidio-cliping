@@ -445,7 +445,15 @@ func (p *pipeline) ClipRender(ctx context.Context, in jobs.ClipRenderPayload) er
 	logoPath, watermarkText := "", ""
 	if b, err := p.coreRepo.GetBranding(in.WorkspaceID); err == nil && b.Enabled {
 		logoPath = b.LogoPath
-		watermarkText = b.WatermarkText
+		parts := make([]string, 0, 3)
+		if b.WatermarkText != "" {
+			parts = append(parts, b.WatermarkText)
+		}
+		parts = append(parts, "TONTON SELENGKAPNYA DI")
+		if ch := p.runner.ProbeChannel(ctx, src.SourceURL); ch != "" {
+			parts = append(parts, "YT "+ch)
+		}
+		watermarkText = strings.Join(parts, "\n")
 	}
 	if err := p.runner.CutClipWithBranding(ctx, src.RawFilePath, outPath, clipSRTPath, in.AspectRatio, logoPath, watermarkText, trk.StartSec, trk.EndSec); err != nil {
 		_ = p.clipRepo.UpdateRenderResult(in.ClipID, "failed", "", "", "")
